@@ -1,12 +1,18 @@
 /** Cheap device hints shared by the first-paint code and the 3D stage (no three.js import). */
 export function isPhoneLike(): boolean {
   if (typeof window === 'undefined') return false;
+  const pre = (window as unknown as { __KAWKAB_PHONE__?: boolean }).__KAWKAB_PHONE__;
+  if (typeof pre === 'boolean') return pre; // decided in index.html (keeps preloads in sync)
   const coarse = window.matchMedia?.('(pointer: coarse)').matches;
   return coarse || Math.min(screen.width, screen.height) < 820;
 }
 
 export function shipModelUrl(): string {
-  return `${import.meta.env.BASE_URL}models/${isPhoneLike() ? 'shuttle-mobile.glb' : 'shuttle.glb'}`;
+  return `${import.meta.env.BASE_URL}models/${isPhoneLike() ? 'ship-lite.glb' : 'ship.glb'}`;
+}
+
+export function skyUrl(): string {
+  return `${import.meta.env.BASE_URL}${isPhoneLike() ? 'sky-m.webp' : 'sky.webp'}`;
 }
 
 /**
@@ -16,7 +22,7 @@ export function shipModelUrl(): string {
 let shipPromise: Promise<ArrayBuffer> | null = null;
 export function prefetchShipModel(): Promise<ArrayBuffer> {
   if (!shipPromise) {
-    shipPromise = fetch(shipModelUrl()).then((r) => {
+    shipPromise = fetch(shipModelUrl(), { credentials: 'same-origin', mode: 'cors' }).then((r) => {
       if (!r.ok) throw new Error(`ship ${r.status}`);
       return r.arrayBuffer();
     });

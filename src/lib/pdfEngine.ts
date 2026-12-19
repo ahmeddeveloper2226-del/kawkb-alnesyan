@@ -123,6 +123,9 @@ export function paintPage(target: HTMLCanvasElement, source: HTMLCanvasElement) 
   const ctx = target.getContext('2d');
   if (!ctx) return;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // pdf.js pages are transparent where there is no ink: wipe the previous page first,
+  // otherwise turning pages stacks text on top of text.
+  ctx.clearRect(0, 0, target.width, target.height);
   ctx.drawImage(source, 0, 0);
 }
 

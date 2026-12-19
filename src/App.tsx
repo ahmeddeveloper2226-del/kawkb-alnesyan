@@ -139,9 +139,9 @@ function KawkabApp() {
       audioEngine.playBookOpen();
       schedule(() => {
         setStage('zoom_in');
-        schedule(() => setStage('reading'), 1000);
-      }, 1450);
-    }, 2900);
+        schedule(() => setStage('reading'), 900);
+      }, 1300);
+    }, 2400);
   }, [clearChoreographyTimers, schedule]);
 
   const runOpeningSequence = useCallback(() => {
@@ -326,8 +326,10 @@ function KawkabApp() {
   }, []);
 
   // Capture crisp snapshots of opening spread for the real Three.js 3D book
+  // Rendered only once the ship has landed (book rising): keeps the flight free of main-thread work.
+  const bookPagesWanted = stage !== 'intro';
   useEffect(() => {
-    if (!pdfDoc) return;
+    if (!pdfDoc || !bookPagesWanted) return;
     let cancelled = false;
     const captureInitial = async () => {
       try {
@@ -345,7 +347,7 @@ function KawkabApp() {
     return () => {
       cancelled = true;
     };
-  }, [pdfDoc]);
+  }, [pdfDoc, bookPagesWanted]);
 
   const currentChapter = useMemo(() => {
     const match = chapters.find(
@@ -581,7 +583,7 @@ function KawkabApp() {
         stage={stage}
         isAdminRoute={isAdminRoute}
         introRun={introRun}
-        onLanded={() => window.setTimeout(runBookSequence, 250)}
+        onLanded={() => window.setTimeout(runBookSequence, 150)}
         onUnavailable={() => runBookSequence()}
       />
 

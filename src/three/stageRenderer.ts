@@ -139,7 +139,8 @@ function create(): StageRenderer {
       if (skip) return;
     }
     const frameMs = now - last;
-    const dt = Math.min(0.05, Math.max(0.0005, frameMs / 1000));
+    // Real elapsed time (capped only for tab switches) so animations never run in slow motion.
+    const dt = Math.min(0.25, Math.max(0.0005, frameMs / 1000));
     last = now;
     if (!lowPower) adapt(frameMs);
 

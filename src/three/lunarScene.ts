@@ -36,10 +36,10 @@ export interface LunarSceneHandle {
 }
 
 // ---------- mission timeline (seconds after the ship model is ready) ----------
-const T_CRUISE_END = 2.5;
-const T_FLARE_END = 3.6;
-const T_TOUCHDOWN = 5.1;
-const T_SETTLED = T_TOUCHDOWN + 0.6;
+const T_CRUISE_END = 2.0;
+const T_FLARE_END = 2.9;
+const T_TOUCHDOWN = 4.2;
+const T_SETTLED = T_TOUCHDOWN + 0.45;
 const HOVER_ALT = 6.0;
 
 const LAND = new THREE.Vector3(LAND_XZ.x, 0, LAND_XZ.z);
@@ -680,10 +680,11 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   const camPos = new THREE.Vector3();
   const camLook = new THREE.Vector3();
 
-  const update = (dt: number, now: number) => {
+  const update = (realDt: number, now: number) => {
     if (!terrainReady) return false;
+    const dt = Math.min(0.05, realDt); // physics/smoothing step
     const frozen = import.meta.env.DEV && (window as unknown as { __freeze?: boolean }).__freeze;
-    if (modelLoaded && !frozen) missionT += dt * timeScale;
+    if (modelLoaded && !frozen) missionT += realDt * timeScale; // story clock follows real time
     if (missionT > T_TOUCHDOWN + 1) timeScale = 1;
     const t = missionT;
     const time = now / 1000;

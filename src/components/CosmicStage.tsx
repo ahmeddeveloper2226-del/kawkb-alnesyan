@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { StagePhase } from '../lib/types';
 import { createLunarScene, type LunarSceneHandle } from '../three/lunarScene';
 import { getStageRenderer } from '../three/stageRenderer';
-import vacuumSkyUrl from '../assets/images/space_vacuum_far_planet_1797703775030.jpg';
+import { skyUrl } from '../lib/device';
 import lunarFallbackUrl from '../assets/images/lunar_horizon_orora_landed_1797703774787.jpg';
 
 interface CosmicStageProps {
@@ -27,6 +27,7 @@ export function CosmicStage({ stage, isAdminRoute = false, introRun, onLanded, o
   const sceneRef = useRef<LunarSceneHandle | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
   const [sceneVisible, setSceneVisible] = useState(false);
+  const [skyLoaded, setSkyLoaded] = useState(false);
   const cbRef = useRef({ onLanded, onUnavailable });
   cbRef.current = { onLanded, onUnavailable };
 
@@ -44,7 +45,7 @@ export function CosmicStage({ stage, isAdminRoute = false, introRun, onLanded, o
     }
     mount.appendChild(stageR.canvas);
     const handle = createLunarScene({
-      skyUrl: vacuumSkyUrl,
+      skyUrl: skyUrl(),
       reducedMotion,
       onSceneReady: () => setSceneVisible(true),
       onLanded: () => cbRef.current.onLanded?.(),
@@ -88,12 +89,21 @@ export function CosmicStage({ stage, isAdminRoute = false, introRun, onLanded, o
       {/* Instant first paint: the photographic sky (replaced by the lensed WebGL sky when ready) */}
       {(
         <img
-          src={webglFailed ? lunarFallbackUrl : vacuumSkyUrl}
+          src={webglFailed ? lunarFallbackUrl : skyUrl()}
           alt=""
           decoding="async"
           fetchPriority="high"
+          // Never show a half-downloaded image: reveal only once fully decoded.
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            (img.decode ? img.decode() : Promise.resolve()).catch(() => {}).then(() => setSkyLoaded(true));
+          }}
           className="sky-plate absolute inset-0 w-full h-full object-cover"
-          style={{ opacity: isAdminRoute ? 0.35 : 0.96, objectPosition: webglFailed ? '22% bottom' : undefined }}
+          style={{
+            opacity: skyLoaded ? (isAdminRoute ? 0.35 : 0.96) : 0,
+            transition: 'opacity 0.6s ease-out',
+            objectPosition: webglFailed ? '22% bottom' : undefined,
+          }}
         />
       )}
 
@@ -102,7 +112,7 @@ export function CosmicStage({ stage, isAdminRoute = false, introRun, onLanded, o
         className="absolute inset-0"
         style={{
           opacity: sceneVisible && !webglFailed ? 1 : 0,
-          transition: 'opacity 1.2s cubic-bezier(0.16, 1, 0.3, 1)',
+          transition: 'opacity 0.7s ease-out',
         }}
       />
 

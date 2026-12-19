@@ -648,7 +648,7 @@ export function ThreeBookStage({
       } else if (cur === 'rise_spin') {
         bookRoot.visible = true;
         flipPivot.visible = false;
-        const t = THREE.MathUtils.clamp(phaseElapsed / 2.75, 0, 1);
+        const t = THREE.MathUtils.clamp(phaseElapsed / 2.3, 0, 1);
         const easeOut = 1 - Math.pow(1 - t, 3.6);
 
         const targetY = THREE.MathUtils.lerp(-5.3, 0.08, easeOut) + Math.sin(globalT * 1.25) * 0.045;
@@ -667,7 +667,7 @@ export function ThreeBookStage({
       } else if (cur === 'opening') {
         bookRoot.visible = true;
         flipPivot.visible = false;
-        const ease = smootherstep(phaseElapsed / 1.3);
+        const ease = smootherstep(phaseElapsed / 1.15);
 
         frontPivot.rotation.y = ease * Math.PI * 0.96;
         bookRoot.position.x = THREE.MathUtils.lerp(0, -BOOK_W / 2, ease);

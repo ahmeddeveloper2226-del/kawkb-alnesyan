@@ -19,10 +19,36 @@
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Fonts load without blocking the first paint -->
     <link
-      href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <!-- Start the heavy downloads (ship model + sky) immediately, in parallel with the JS bundle.
+         Must match src/lib/device.ts -->
+    <script>
+      (function () {
+        var phone =
+          (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+          Math.min(screen.width, screen.height) < 820;
+        window.__KAWKAB_PHONE__ = phone;
+        if (location.hash.indexOf('#/admin') === 0) return;
+        var add = function (href, as, type) {
+          var l = document.createElement('link');
+          l.rel = 'preload';
+          l.href = href;
+          l.as = as;
+          if (type) l.type = type;
+          if (as === 'fetch') l.crossOrigin = 'anonymous';
+          l.setAttribute('fetchpriority', 'high');
+          document.head.appendChild(l);
+        };
+        add(phone ? './sky-m.webp' : './sky.webp', 'image', 'image/webp');
+        add(phone ? './models/ship-lite.glb' : './models/ship.glb', 'fetch');
+      })();
+    </script>
   </head>
   <body class="bg-[#05070B] text-[#E8ECF2] antialiased selection:bg-[#E85D2A]/40 selection:text-white">
     <div id="root"></div>
