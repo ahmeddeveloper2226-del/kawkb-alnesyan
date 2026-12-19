@@ -82,7 +82,7 @@ export function ChapterGateModal({
       aria-modal="true"
       aria-labelledby="chapter-gate-title"
     >
-      <div className="relative w-full max-w-lg rounded-2xl bg-[#10141C] border border-white/15 shadow-[0_28px_90px_rgba(0,0,0,0.85)] overflow-hidden">
+      <div className="relative w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-2xl bg-[#10141C] border border-white/15 shadow-[0_28px_90px_rgba(0,0,0,0.85)]">
         {/* Top subtle burnt-orange hairline accent */}
         <div className="h-[2px] w-full bg-gradient-to-l from-transparent via-[#E85D2A] to-transparent" />
 

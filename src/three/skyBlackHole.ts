@@ -102,9 +102,9 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
         return texture2D(uSky, uv).rgb;
       }
 
-      const float K = 0.16;   // sin(inclination): we see the disk almost edge-on
+      const float K = 0.2;    // sin(inclination): we see the disk almost edge-on
       const float RI = 1.5;   // inner edge (ISCO) in shadow radii
-      const float RO = 5.4;   // outer edge
+      const float RO = 6.2;   // outer edge
 
       // Disk emission at a point given in shadow-radius units on the sky plane.
       vec3 disk(vec2 d, out float alpha) {
@@ -118,17 +118,22 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
         float cs = cos(ang);
         float sn = sin(ang);
         vec2 rp = vec2(cs * e.x - sn * e.y, sn * e.x + cs * e.y);
-        float bands = fbm2(vec2(rho * 7.5, 3.7));
-        float turb = fbm2(rp * 2.4);
-        float n = 0.62 * bands + 0.38 * turb;
+        float bands = fbm2(vec2(rho * 9.0, 3.7));
+        float fine = vnoise(vec2(rho * 38.0, 1.3));
+        float turb = fbm2(rp * 2.6);
+        float n = 0.5 * bands + 0.15 * fine + 0.35 * turb;
         float I = pow(RI / rho, 2.2) * inner * outer * (0.45 + 0.9 * n);
         float dop = 1.0 - 0.55 * (e.x / rho);   // approaching (left) side brighter
         I *= dop * dop;
         alpha = clamp(I * 1.6, 0.0, 1.0);
         float t = clamp(I * 1.1, 0.0, 1.0);
-        vec3 col = mix(vec3(1.0, 0.38, 0.1), vec3(1.0, 0.82, 0.55), t);
+        vec3 col = mix(vec3(1.0, 0.36, 0.08), vec3(1.0, 0.8, 0.5), t);
         col = mix(col, vec3(1.0, 0.97, 0.9), t * t);
-        return col * I * 2.4;
+        // relativistic colour shift: approaching side bluer-white, receding side deeper red
+        float side = e.x / rho;
+        col = mix(col, vec3(0.86, 0.93, 1.0), clamp(-side, 0.0, 1.0) * 0.35 * t);
+        col *= mix(1.0, 0.8, clamp(side, 0.0, 1.0));
+        return col * I * 2.6;
       }
 
       void main() {
@@ -148,7 +153,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
         float aF;
         vec3 far = disk(beta, aF);
         float farMask = smoothstep(-0.02, 0.06, beta.y) * outside;
-        far *= farMask;
+        far *= farMask * 1.35;
         aF *= farMask;
 
         // --- near half of the disk, directly in front of the shadow ---
@@ -160,8 +165,11 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
 
         // --- photon ring + warm halo ---
         vec3 em = far;
-        em += vec3(1.0, 0.78, 0.5) * exp(-pow((r - 1.04) / 0.022, 2.0)) * 1.1;
-        em += vec3(1.0, 0.55, 0.25) * 0.06 * exp(-(r - 1.0) * 0.7) * outside;
+        em += vec3(1.0, 0.8, 0.55) * exp(-pow((r - 1.035) / 0.018, 2.0)) * 1.6;
+        em += vec3(1.0, 0.7, 0.45) * exp(-pow((r - 1.11) / 0.03, 2.0)) * 0.35;
+        em += vec3(1.0, 0.55, 0.25) * 0.1 * exp(-(r - 1.0) * 0.5) * outside;
+        // cinematic glow streak along the disk plane (bloom, without a post-processing pass)
+        em += vec3(1.0, 0.6, 0.3) * 0.22 * exp(-abs(q.y) / 0.28) * exp(-max(abs(q.x) - 1.4, 0.0) * 0.32) * outside;
         col = col * (1.0 - aF * 0.9);
         col = col * (1.0 - aN * 0.92) + near * 1.0;
         em = 1.0 - exp(-em * 1.15);
@@ -222,7 +230,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
       // portrait: keep the ringed planet in frame (like object-position 74% 38%)
       const portrait = screenAspect < 0.8;
       uniforms.uFocus.value.set(portrait ? (0.74 - 0.5) * (1 - sx) : 0, portrait ? (0.5 - 0.38) * (1 - sy) : 0);
-      const rs = Math.min(0.03 * ch, 0.05 * cw);
+      const rs = Math.min(0.034 * ch, 0.052 * cw);
       uniforms.uRs.value = rs * dpr;
       if (portrait) {
         bhCinema.set(0.3 * cw, 0.83 * ch);

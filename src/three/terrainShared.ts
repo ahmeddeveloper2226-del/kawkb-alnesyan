@@ -78,6 +78,14 @@ export function generateTerrain(segs: number, texSize: number, rockCount: number
         amp *= 0.55;
         per *= 2;
       }
+      // wind ripples (tileable: integer wave counts per tile), warped by noise so they meander
+      const u = x / size;
+      const w = y / size;
+      const warpN = noise2Periodic(u * 4, w * 4, 4) * 4.2 + noise2Periodic(u * 9 + 3, w * 9, 9) * 1.2;
+      const patch = Math.max(0, 0.35 + noise2Periodic(u * 3 + 11, w * 3 - 5, 3) * 1.4); // ripples come and go
+      const r1 = Math.sin(Math.PI * 2 * (16 * u + 5 * w) + warpN);
+      const r2 = Math.sin(Math.PI * 2 * (7 * u - 13 * w) + warpN * 0.8);
+      v += (Math.pow(Math.abs(r1), 0.7) * Math.sign(r1) * 0.16 + r2 * 0.05) * patch;
       hgt[y * size + x] = v;
     }
   }

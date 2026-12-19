@@ -170,6 +170,8 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   const scene = new THREE.Scene();
   scene.environment = stage.envTexture;
   scene.environmentIntensity = 0.32;
+  // Fine dust suspended in a thin atmosphere: the plain melts into a warm amber haze at the horizon.
+  scene.fog = new THREE.FogExp2(0x8c6238, 0.0042);
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 1200);
   const disposables: { dispose: () => void }[] = [];
   let disposed = false;
@@ -181,7 +183,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
 
   // ---------- lighting ----------
   const sun = new THREE.DirectionalLight(0xfff0d8, 3.6);
-  sun.position.set(LAND.x - 52, 13, LAND.z + 10);
+  sun.position.set(LAND.x - 54, 9, LAND.z + 8); // low grazing sun: long shadows, ripples pop
   sun.target.position.copy(LAND);
   sun.castShadow = true;
   // Only the ship casts shadows on the flat plain: a small, tight shadow map is enough.
@@ -255,7 +257,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     const mat = new THREE.MeshStandardMaterial({
       map,
       normalMap,
-      normalScale: new THREE.Vector2(0.6, 0.6),
+      normalScale: new THREE.Vector2(0.95, 0.95),
       vertexColors: true,
       roughness: 0.95,
       metalness: 0,

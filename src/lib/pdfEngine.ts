@@ -15,12 +15,6 @@ function loadPdfjs() {
   return pdfjsPromise;
 }
 
-/** The built-in Arabic preview edition, pre-rendered once and shipped as a static file. */
-export async function fetchBuiltInPreviewPdf(): Promise<Uint8Array> {
-  const res = await fetch(`${import.meta.env.BASE_URL}preview/kawkab-al-nisyan-preview.pdf`);
-  if (!res.ok) throw new Error('preview pdf missing');
-  return new Uint8Array(await res.arrayBuffer());
-}
 
 export async function loadPdfFromBytes(bytes: Uint8Array | ArrayBuffer): Promise<PdfDocumentHandle> {
   const copy = bytes instanceof Uint8Array ? bytes.slice() : new Uint8Array(bytes.slice(0));
@@ -80,4 +74,72 @@ export async function renderPdfPageDataUrl(
   const offscreen = document.createElement('canvas');
   await renderPdfPageToCanvas(pdfDoc, pageNumber, offscreen, scale);
   return offscreen.toDataURL('image/jpeg', 0.85);
+}
+
+// ---------- rendered-page cache: page turns paint instantly from pre-rendered bitmaps ----------
+const pageCache = new Map<string, Promise<HTMLCanvasElement>>();
+const CACHE_LIMIT = 10;
+const docIds = new WeakMap<object, number>();
+let nextDocId = 1;
+
+function cacheKey(doc: PdfDocumentHandle, page: number, scale: number) {
+  let id = docIds.get(doc);
+  if (!id) {
+    id = nextDocId++;
+    docIds.set(doc, id);
+  }
+  return `${id}:${page}:${scale.toFixed(3)}`;
+}
+
+/** Render (or reuse) a page at a given CSS scale into an off-screen canvas. */
+export function getRenderedPage(doc: PdfDocumentHandle, page: number, scale: number): Promise<HTMLCanvasElement> {
+  const key = cacheKey(doc, page, scale);
+  const hit = pageCache.get(key);
+  if (hit) {
+    pageCache.delete(key);
+    pageCache.set(key, hit); // LRU bump
+    return hit;
+  }
+  const job = (async () => {
+    const c = document.createElement('canvas');
+    await renderPdfPageToCanvas(doc, page, c, scale);
+    return c;
+  })();
+  job.catch(() => pageCache.delete(key));
+  pageCache.set(key, job);
+  while (pageCache.size > CACHE_LIMIT) {
+    const oldest = pageCache.keys().next().value as string;
+    pageCache.delete(oldest);
+  }
+  return job;
+}
+
+/** Copy a pre-rendered page onto a visible canvas in one step (no blank flash). */
+export function paintPage(target: HTMLCanvasElement, source: HTMLCanvasElement) {
+  if (target.width !== source.width) target.width = source.width;
+  if (target.height !== source.height) target.height = source.height;
+  target.style.width = source.style.width;
+  target.style.height = source.style.height;
+  const ctx = target.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(source, 0, 0);
+}
+
+/** Warm the cache for upcoming pages when the browser is idle. */
+export function prerenderPages(doc: PdfDocumentHandle, pages: number[], scale: number) {
+  const ric =
+    (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void })
+      .requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 200));
+  let i = 0;
+  const step = () => {
+    const p = pages[i++];
+    if (p === undefined) return;
+    if (p >= 1 && p <= doc.numPages) {
+      void getRenderedPage(doc, p, scale).then(() => ric(step, { timeout: 1500 }));
+    } else {
+      ric(step, { timeout: 1500 });
+    }
+  };
+  ric(step, { timeout: 1500 });
 }

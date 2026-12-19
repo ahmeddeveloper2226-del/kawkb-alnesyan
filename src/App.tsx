@@ -25,6 +25,8 @@ import {
   testConnection,
 } from './lib/backend';
 import { withTimeout } from './lib/timeout';
+import { fetchNovelPdf } from './lib/novelAsset';
+import { prefetchShipModel } from './lib/device';
 import {
   clearCachedOfficialPdf,
   loadCachedOfficialPdf,
@@ -33,7 +35,6 @@ import {
 import { DEFAULT_CHAPTERS, NOVEL_META } from './lib/novelContent';
 import {
   destroyPdfDocument,
-  fetchBuiltInPreviewPdf,
   loadPdfFromBytes,
   renderPdfPageDataUrl,
   type PdfDocumentHandle,
@@ -82,7 +83,7 @@ function KawkabApp() {
   const [isLoadingPdf, setIsLoadingPdf] = useState(true);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [isCustomPdf, setIsCustomPdf] = useState(false);
-  const [activeFileName, setActiveFileName] = useState('kawkab-al-nisyan-preview.pdf');
+  const [activeFileName, setActiveFileName] = useState('kawkab-al-nisyan.pdf');
   const [chapters, setChapters] = useState<ChapterDefinition[]>(DEFAULT_CHAPTERS);
   const [totalPages, setTotalPages] = useState(NOVEL_META.totalPreviewPages);
   const [currentPage, setCurrentPage] = useState(1);
@@ -183,6 +184,29 @@ function KawkabApp() {
 
   useEffect(() => () => clearChoreographyTimers(), [clearChoreographyTimers]);
 
+  // One-screen experience: no page scrolling anywhere except the private author studio.
+  useEffect(() => {
+    document.documentElement.classList.toggle('no-scroll', !isAdminRoute);
+  }, [isAdminRoute]);
+
+  // The novel is read-only on screen: block save / print shortcuts and the context menu.
+  useEffect(() => {
+    if (isAdminRoute) return;
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && (k === 's' || k === 'p')) e.preventDefault();
+    };
+    const onCtx = (e: MouseEvent) => {
+      if ((e.target as HTMLElement | null)?.tagName === 'CANVAS') e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('contextmenu', onCtx);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('contextmenu', onCtx);
+    };
+  }, [isAdminRoute]);
+
   // Auth listener
   useEffect(() => {
     const unsub = onAuthChange(async (nextUser) => {
@@ -268,7 +292,9 @@ function KawkabApp() {
           setIsCustomPdf(true);
           setCurrentPage(1);
         } else {
-          const builtInBytes = await fetchBuiltInPreviewPdf();
+          // Let the ship download first so the landing starts as early as possible.
+          await Promise.race([prefetchShipModel().catch(() => {}), new Promise((r) => setTimeout(r, 2500))]);
+          const builtInBytes = await fetchNovelPdf();
           const docHandle = await loadPdfFromBytes(builtInBytes);
           if (cancelled) {
             await destroyPdfDocument(docHandle);
@@ -279,7 +305,7 @@ function KawkabApp() {
           setPdfBytes(builtInBytes);
           setTotalPages(docHandle.numPages);
           setChapters(DEFAULT_CHAPTERS);
-          setActiveFileName('kawkab-al-nisyan-preview.pdf');
+          setActiveFileName('kawkab-al-nisyan.pdf');
           setIsCustomPdf(false);
           setCurrentPage(1);
         }
@@ -433,19 +459,6 @@ function KawkabApp() {
     localStorage.setItem('kawkab-tint', tint);
   };
 
-  const handleDownloadPdf = () => {
-    if (!pdfBytes) return;
-    const blob = new Blob([pdfBytes.slice().buffer], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = activeFileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    showToast('بدأ تحميل نسخة PDF.');
-  };
 
   const handleSignIn = async () => {
     const signedIn = await signInWithGoogle();
@@ -543,14 +556,14 @@ function KawkabApp() {
 
   const handleOfficialReverted = async () => {
     await clearCachedOfficialPdf();
-    const builtInBytes = await fetchBuiltInPreviewPdf();
+    const builtInBytes = await fetchNovelPdf();
     const newDoc = await loadPdfFromBytes(builtInBytes);
     if (pdfDoc) void destroyPdfDocument(pdfDoc);
     setPdfDoc(newDoc);
     setPdfBytes(builtInBytes);
     setTotalPages(newDoc.numPages);
     setChapters(DEFAULT_CHAPTERS);
-    setActiveFileName('kawkab-al-nisyan-preview.pdf');
+    setActiveFileName('kawkab-al-nisyan.pdf');
     setIsCustomPdf(false);
     setCurrentPage(1);
     showToast('تمت استعادة نسخة المعاينة المدمجة.');
@@ -784,7 +797,6 @@ function KawkabApp() {
                 onChangeZoom={setZoom}
                 onChangeTint={handleChangeTint}
                 onToggleAudio={handleToggleAudio}
-                onDownloadPdf={handleDownloadPdf}
                 onReplayIntro={runOpeningSequence}
                 onOpenCommunity={(chapterId) => {
                   setReviewFilterId(chapterId);

@@ -4,7 +4,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Download,
   Lock,
   MessageSquare,
   RotateCcw,
@@ -14,7 +13,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { renderPdfPageToCanvas, type PdfDocumentHandle } from '../lib/pdfEngine';
+import { getRenderedPage, paintPage, prerenderPages, type PdfDocumentHandle } from '../lib/pdfEngine';
 import type { ChapterDefinition, PaperTint } from '../lib/types';
 import { useViewMode } from '../lib/viewMode';
 
@@ -36,7 +35,6 @@ interface PdfReaderViewProps {
   onChangeZoom: (nextZoom: number) => void;
   onChangeTint: (tint: PaperTint) => void;
   onToggleAudio: () => void;
-  onDownloadPdf: () => void;
   onReplayIntro: () => void;
   onOpenCommunity: (chapterId: string) => void;
   onNextChapterFlip: (chapter: ChapterDefinition) => void;
@@ -60,32 +58,39 @@ export function PdfReaderView({
   onChangeZoom,
   onChangeTint,
   onToggleAudio,
-  onDownloadPdf,
   onReplayIntro,
   onOpenCommunity,
   onNextChapterFlip,
 }: PdfReaderViewProps) {
   const rightCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const leftCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const [renderingPage, setRenderingPage] = useState(false);
   const [renderErr, setRenderErr] = useState<string | null>(null);
   const [dockOpen, setDockOpen] = useState(true);
   const [pageTurnAnim, setPageTurnAnim] = useState<'none' | 'next' | 'prev'>('none');
+  const [endCardHidden, setEndCardHidden] = useState(false);
   const { isDesktop } = useViewMode();
-  const [viewportW, setViewportW] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth : 1280
-  );
+  // Size of the area the page(s) must fit into — measured, so nothing ever needs page scrolling.
+  const [area, setArea] = useState({ w: 0, h: 0 });
 
   useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
     let id = 0;
-    const onResize = () => {
+    const measure = () => {
       window.clearTimeout(id);
-      id = window.setTimeout(() => setViewportW(window.innerWidth), 120);
+      id = window.setTimeout(() => {
+        const r = el.getBoundingClientRect();
+        setArea({ w: Math.round(r.width), h: Math.round(r.height) });
+      }, 60);
     };
-    window.addEventListener('resize', onResize, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    measure();
     return () => {
       window.clearTimeout(id);
-      window.removeEventListener('resize', onResize);
+      ro.disconnect();
     };
   }, []);
 
@@ -99,29 +104,43 @@ export function PdfReaderView({
   const highestVisiblePage = leftPageNum ?? rightPageNum;
 
   useEffect(() => {
+    setEndCardHidden(false);
+  }, [currentChapter.id]);
+
+  useEffect(() => {
     const rightCanvas = rightCanvasRef.current;
-    if (!pdfDoc || !rightCanvas) return;
+    if (!pdfDoc || !rightCanvas || area.w < 40 || area.h < 40) return;
 
     let cancelled = false;
-    setRenderingPage(true);
     setRenderErr(null);
+    const slow = window.setTimeout(() => !cancelled && setRenderingPage(true), 180);
 
     const renderAll = async () => {
-      // Fit the page(s) to the available width so the spread never needs horizontal scrolling.
-      const firstPage = await pdfDoc.getPage(Math.max(1, Math.min(pdfDoc.numPages, rightPageNum)));
-      const pageW = firstPage.getViewport({ scale: 1 }).width || 595;
-      const columnW = isDesktop ? Math.min(980, viewportW - 48) : Math.min(viewportW, 480) - 28;
-      const fitScale = showDualSpread ? (columnW - 40) / (pageW * 2) : (columnW - 24) / pageW;
-      const baseScale = Math.max(0.35, Math.min(isDesktop ? 1.05 : 0.96, fitScale));
-      const tasks: Promise<void>[] = [
-        renderPdfPageToCanvas(pdfDoc, rightPageNum, rightCanvas, baseScale * zoom),
-      ];
-      if (showDualSpread && leftPageNum && leftCanvasRef.current) {
-        tasks.push(
-          renderPdfPageToCanvas(pdfDoc, leftPageNum, leftCanvasRef.current, baseScale * zoom)
-        );
-      }
-      await Promise.all(tasks);
+      const first = await pdfDoc.getPage(Math.max(1, Math.min(pdfDoc.numPages, rightPageNum)));
+      const vp = first.getViewport({ scale: 1 });
+      const cols = showDualSpread ? 2 : 1;
+      const framePad = isDesktop ? 28 : 16; // book frame padding + deckled edges
+      const fitW = (area.w - framePad * 2) / (vp.width * cols);
+      const fitH = (area.h - framePad * 2) / vp.height;
+      const scale = Math.max(0.3, Math.min(fitW, fitH)) * zoom;
+      const q = Math.round(scale * 100) / 100; // stable cache keys
+      const [r, l] = await Promise.all([
+        getRenderedPage(pdfDoc, rightPageNum, q),
+        showDualSpread && leftPageNum ? getRenderedPage(pdfDoc, leftPageNum, q) : Promise.resolve(null),
+      ]);
+      if (cancelled) return;
+      paintPage(rightCanvas, r);
+      if (l && leftCanvasRef.current) paintPage(leftCanvasRef.current, l);
+      // Pre-render the next and previous spreads so turning pages is instant.
+      const step = cols;
+      prerenderPages(
+        pdfDoc,
+        [rightPageNum + step, rightPageNum + step + 1, rightPageNum - step, rightPageNum - step + 1].slice(
+          0,
+          cols === 2 ? 4 : 2
+        ),
+        q
+      );
     };
 
     renderAll()
@@ -133,17 +152,19 @@ export function PdfReaderView({
           setRenderErr('تعذر عرض هذه الصفحة من الملف.');
           setRenderingPage(false);
         }
-      });
+      })
+      .finally(() => window.clearTimeout(slow));
 
     return () => {
       cancelled = true;
+      window.clearTimeout(slow);
     };
-  }, [pdfDoc, rightPageNum, leftPageNum, showDualSpread, zoom, isDesktop, viewportW]);
+  }, [pdfDoc, rightPageNum, leftPageNum, showDualSpread, zoom, isDesktop, area.w, area.h]);
 
   const triggerLocalPage = (targetPage: number, direction: 'next' | 'prev') => {
     setPageTurnAnim(direction);
     onChangePage(targetPage);
-    window.setTimeout(() => setPageTurnAnim('none'), 240);
+    window.setTimeout(() => setPageTurnAnim('none'), 200);
   };
 
   const isAtChapterEnd = highestVisiblePage >= currentChapter.endPage;
@@ -207,13 +228,40 @@ export function PdfReaderView({
     ? `الصفحات ${rightPageNum}–${leftPageNum} من ${totalPages}`
     : `صفحة ${rightPageNum} من ${totalPages}`;
 
+  // Everything fits in one screen: header above, dock below, the page(s) scale into the rest.
+  const topPad = `calc(env(safe-area-inset-top) + ${isDesktop ? 76 : 104}px)`;
+  const dockSpace = dockOpen ? (isDesktop ? 92 : 104) : 46;
+  const bottomPad = `calc(env(safe-area-inset-bottom) + ${dockSpace}px)`;
+
+  // Swipe to turn pages on touch screens (RTL book: dragging to the right reveals the next page).
+  const touchRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const onTouchStart = (e: React.TouchEvent) => {
+    if (zoom > 1.01 || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchRef.current = { x: t.clientX, y: t.clientY, t: performance.now() };
+  };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const st = touchRef.current;
+    touchRef.current = null;
+    if (!st) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - st.x;
+    const dy = t.clientY - st.y;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4 && performance.now() - st.t < 700) {
+      if (dx > 0) handleNext();
+      else handlePrev();
+    }
+  };
+
   return (
     <section
-      className={`relative z-10 min-h-screen pt-20 pb-28 flex flex-col items-center ${isDesktop ? 'px-6' : 'px-3 reader-mobile-column'}`}
+      className={`reader-shell fixed inset-x-0 top-0 z-10 flex flex-col items-center ${isDesktop ? 'px-6' : 'px-3 reader-mobile-column'}`}
+      style={{ paddingTop: topPad, paddingBottom: bottomPad, height: '100dvh' }}
       aria-label="قارئ PDF المدمج"
+      onContextMenu={(e) => e.preventDefault()}
     >
       {/* Clean unboxed chapter context bar above the open hardcover spread */}
-      <div className="w-full max-w-[980px] flex flex-wrap items-center justify-between gap-3 mb-3 text-xs text-[#C6D0E0]">
+      <div className="w-full max-w-[1100px] flex items-center justify-between gap-3 mb-2 text-xs text-[#C6D0E0] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-[#E85D2A] font-semibold whitespace-nowrap">
             الفصل {currentChapter.order}
@@ -236,17 +284,22 @@ export function PdfReaderView({
       </div>
 
       {/* Hairline progress line */}
-      <div className="w-full max-w-[980px] h-[2px] bg-white/10 rounded-full overflow-hidden mb-5">
+      <div className="w-full max-w-[1100px] h-[2px] bg-white/10 rounded-full overflow-hidden mb-3 shrink-0">
         <div
           className="h-full bg-gradient-to-l from-[#E85D2A] to-[#F39368] transition-all duration-300"
           style={{ width: `${chapterProgress}%` }}
         />
       </div>
 
-      {/* Physical Hardcover Open Book Spread Frame — Centered in the viewport */}
-      <div className="relative w-full max-w-[980px] flex items-center justify-center">
+      {/* Physical Hardcover Open Book Spread Frame — fills exactly the space left on screen */}
+      <div
+        ref={stageRef}
+        className="relative w-full max-w-[1400px] flex-1 min-h-0 flex items-center justify-center touch-pan-y"
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+      >
         <div
-          className={`relative rounded-lg p-2.5 sm:p-4 transition-all duration-300 ${
+          className={`relative rounded-lg p-2 sm:p-3 max-h-full max-w-full flex transition-colors duration-300 ${
             paperTint === 'night'
               ? 'bg-[#0E121B] border border-white/12 shadow-[0_36px_100px_rgba(0,0,0,0.9)]'
               : 'bg-[#1C1612] border border-[#C2B49F]/25 shadow-[0_36px_100px_rgba(0,0,0,0.88)]'
@@ -271,7 +324,7 @@ export function PdfReaderView({
           />
 
           <div
-            className="relative z-10 overflow-auto max-h-[70vh] rounded-[4px] flex items-stretch justify-center"
+            className={`relative z-10 max-h-full max-w-full rounded-[4px] flex items-stretch justify-center ${zoom > 1.01 ? 'overflow-auto' : 'overflow-hidden'}`}
             style={{
               backgroundColor:
                 paperTint === 'night' ? '#161A22' : paperTint === 'sepia' ? '#EFE4CE' : '#F5F0E6',
@@ -286,7 +339,7 @@ export function PdfReaderView({
             }}
           >
             {isLoadingPdf ? (
-              <div className="w-[min(600px,82vw)] aspect-[1/1.36] flex flex-col items-center justify-center gap-3 p-8 text-[#5E5144]">
+              <div className="w-[min(420px,80vw)] max-h-full aspect-[1/1.41] flex flex-col items-center justify-center gap-3 p-8 text-[#5E5144]">
                 <Sparkles className="w-7 h-7 text-[#E85D2A]" />
                 <p className="font-literary text-xl font-bold text-[#1F1B18]">
                   جارٍ تجهيز صفحات الرواية...
@@ -294,7 +347,7 @@ export function PdfReaderView({
                 <p className="text-xs text-[#6E5F50]">يتم إعداد نسخة PDF عربية عالية الدقة</p>
               </div>
             ) : pdfError || renderErr ? (
-              <div className="w-[min(600px,82vw)] aspect-[1/1.36] flex flex-col items-center justify-center gap-3 p-8 text-center">
+              <div className="w-[min(420px,80vw)] max-h-full aspect-[1/1.41] flex flex-col items-center justify-center gap-3 p-8 text-center">
                 <p className="font-literary text-xl font-bold text-[#1F1B18]">
                   {pdfError || renderErr}
                 </p>
@@ -308,6 +361,7 @@ export function PdfReaderView({
                 <div className="relative flex items-center justify-center">
                   <canvas
                     ref={rightCanvasRef}
+                    draggable={false}
                     style={{ filter: paperFilter }}
                     className="block max-w-full h-auto transition-[filter] duration-200"
                   />
@@ -336,6 +390,7 @@ export function PdfReaderView({
                   <div className="relative flex items-center justify-center">
                     <canvas
                       ref={leftCanvasRef}
+                      draggable={false}
                       style={{ filter: paperFilter }}
                       className="block max-w-full h-auto transition-[filter] duration-200"
                     />
@@ -388,16 +443,27 @@ export function PdfReaderView({
       </div>
 
       {/* End-of-Chapter Unlock Card */}
-      {isAtChapterEnd && (
-        <div className="mt-8 w-full max-w-[660px] text-center space-y-3 bg-[#0D1119]/92 border border-white/15 rounded-xl px-6 py-5 shadow-[0_20px_50px_rgba(0,0,0,0.6)]">
+      {isAtChapterEnd && !endCardHidden && (
+        <div
+          className="end-card fixed left-1/2 -translate-x-1/2 z-30 w-[min(560px,92vw)] text-center space-y-2 bg-[#0D1119]/95 border border-white/15 rounded-xl px-5 py-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.6)]"
+          style={{ bottom: `calc(env(safe-area-inset-bottom) + ${dockSpace + 6}px)` }}
+        >
+          <button
+            type="button"
+            onClick={() => setEndCardHidden(true)}
+            aria-label="إغلاق"
+            className="absolute top-1.5 left-2 w-6 h-6 rounded-full text-[#94A0B4] hover:text-white hover:bg-white/10 cursor-pointer text-sm leading-none"
+          >
+            ×
+          </button>
           {nextChapter ? (
             <>
-              <p className="font-literary text-xl font-bold text-white">
+              <p className="font-literary text-lg font-bold text-white">
                 {isNextChapterLocked
                   ? `وصلت إلى نهاية الفصل ${currentChapter.order}`
                   : `أنهيت الفصل ${currentChapter.order}`}
               </p>
-              <p className="text-sm text-[#A8B4C8] leading-relaxed">
+              <p className="text-xs sm:text-sm text-[#A8B4C8] leading-relaxed">
                 {isNextChapterLocked
                   ? `شارك تقييمك وانطباعك عن هذا الفصل ليفتح لك الكتاب صفحات الفصل ${nextChapter.order}: «${nextChapter.title}» بتقليب ثلاثي الأبعاد.`
                   : `الفصل التالي «${nextChapter.title}» مفتوح بالفعل ويمكنك الانتقال إليه مباشرة.`}
@@ -410,7 +476,7 @@ export function PdfReaderView({
                       ? onTriggerChapterGate(currentChapter)
                       : onNextChapterFlip(nextChapter)
                   }
-                  className="px-6 py-2.5 rounded-lg bg-[#E85D2A] hover:bg-[#F26C3A] text-white text-sm font-semibold transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                  className="px-5 py-2 rounded-lg bg-[#E85D2A] hover:bg-[#F26C3A] text-white text-sm font-semibold transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap"
                 >
                   {isNextChapterLocked ? (
                     <>
@@ -428,16 +494,16 @@ export function PdfReaderView({
             </>
           ) : (
             <>
-              <p className="font-literary text-xl font-bold text-white">
+              <p className="font-literary text-lg font-bold text-white">
                 أتممت قراءة فصول هذه النسخة من كوكب النسيان
               </p>
-              <p className="text-sm text-[#A8B4C8] leading-relaxed">
+              <p className="text-xs sm:text-sm text-[#A8B4C8] leading-relaxed">
                 اترك تقييمك وتعليقك الختامي ليظهر ضمن آراء القراء.
               </p>
               <button
                 type="button"
                 onClick={() => onTriggerChapterGate(currentChapter)}
-                className="px-6 py-2.5 rounded-lg bg-[#E85D2A] hover:bg-[#F26C3A] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="px-5 py-2 rounded-lg bg-[#E85D2A] hover:bg-[#F26C3A] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 إضافة تقييمك وتعليقك
               </button>
@@ -447,7 +513,10 @@ export function PdfReaderView({
       )}
 
       {/* Collapsible Unified Bottom Dock */}
-      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 max-w-[95vw]">
+      <div
+        className="fixed left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 max-w-[95vw]"
+        style={{ bottom: 'calc(env(safe-area-inset-bottom) + 12px)' }}
+      >
         <button
           type="button"
           onClick={() => setDockOpen((prev) => !prev)}
@@ -468,13 +537,13 @@ export function PdfReaderView({
         </button>
 
         {dockOpen && (
-          <div className="flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-2xl bg-[#0B0F17]/95 border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.75)] overflow-x-auto max-w-[95vw]">
+          <div className="flex items-center gap-0.5 sm:gap-2 px-2 sm:px-3 py-1.5 sm:py-2 rounded-2xl bg-[#0B0F17]/95 border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.75)] overflow-x-auto max-w-[95vw]">
             <button
               type="button"
               onClick={handlePrev}
               disabled={currentPage <= 1}
               title="الصفحة السابقة"
-              className="p-2 rounded-lg text-[#E8ECF2] hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
+              className="p-1.5 sm:p-2 rounded-lg text-[#E8ECF2] hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -487,7 +556,7 @@ export function PdfReaderView({
               type="button"
               onClick={handleNext}
               title={isAtChapterEnd && isNextChapterLocked ? 'فتح الفصل التالي' : 'الصفحة التالية'}
-              className="p-2 rounded-lg text-[#E8ECF2] hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              className="p-1.5 sm:p-2 rounded-lg text-[#E8ECF2] hover:bg-white/10 transition-colors cursor-pointer shrink-0"
             >
               {isAtChapterEnd && isNextChapterLocked ? (
                 <Lock className="w-4 h-4 text-[#E85D2A]" />
@@ -496,13 +565,13 @@ export function PdfReaderView({
               )}
             </button>
 
-            <div className="w-[1px] h-5 bg-white/12 mx-0.5 shrink-0" />
+            <div className="w-[1px] h-5 bg-white/12 sm:mx-0.5 shrink-0" />
 
             <button
               type="button"
               onClick={() => onChangeZoom(Math.max(0.75, Number((zoom - 0.15).toFixed(2))))}
               title="تصغير"
-              className="p-2 rounded-lg text-[#CBD4E3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              className="p-1.5 sm:p-2 rounded-lg text-[#CBD4E3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
             >
               <ZoomOut className="w-4 h-4" />
             </button>
@@ -513,12 +582,12 @@ export function PdfReaderView({
               type="button"
               onClick={() => onChangeZoom(Math.min(1.75, Number((zoom + 0.15).toFixed(2))))}
               title="تكبير"
-              className="p-2 rounded-lg text-[#CBD4E3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              className="p-1.5 sm:p-2 rounded-lg text-[#CBD4E3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
             >
               <ZoomIn className="w-4 h-4" />
             </button>
 
-            <div className="w-[1px] h-5 bg-white/12 mx-0.5 shrink-0" />
+            <div className="w-[1px] h-5 bg-white/12 sm:mx-0.5 shrink-0" />
 
             <div className="flex items-center gap-0.5 bg-white/6 rounded-lg p-0.5 shrink-0">
               {(
@@ -532,7 +601,7 @@ export function PdfReaderView({
                   key={t.id}
                   type="button"
                   onClick={() => onChangeTint(t.id)}
-                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-2 sm:px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                     paperTint === t.id
                       ? 'bg-[#E85D2A] text-white'
                       : 'text-[#94A0B4] hover:text-white'
@@ -543,13 +612,13 @@ export function PdfReaderView({
               ))}
             </div>
 
-            <div className="w-[1px] h-5 bg-white/12 mx-0.5 shrink-0" />
+            <div className="w-[1px] h-5 bg-white/12 sm:mx-0.5 shrink-0" />
 
             <button
               type="button"
               onClick={onToggleAudio}
               title={audioEnabled ? 'كتم الصوت والأجواء' : 'تشغيل موسيقى الفضاء وصوت الصفحات'}
-              className={`p-2 rounded-lg transition-colors cursor-pointer shrink-0 ${
+              className={`p-1.5 sm:p-2 rounded-lg transition-colors cursor-pointer shrink-0 ${
                 audioEnabled
                   ? 'text-[#56C2E8] bg-[#56C2E8]/14 hover:bg-[#56C2E8]/22'
                   : 'text-[#94A0B4] hover:text-white hover:bg-white/10'
@@ -558,20 +627,12 @@ export function PdfReaderView({
               {audioEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
             </button>
 
-            <button
-              type="button"
-              onClick={onDownloadPdf}
-              title="تحميل نسخة PDF"
-              className="p-2 rounded-lg text-[#CBD4E3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-            >
-              <Download className="w-4 h-4" />
-            </button>
 
             <button
               type="button"
               onClick={onReplayIntro}
               title="إعادة العرض السينمائي للكتاب"
-              className="p-2 rounded-lg text-[#CBD4E3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              className="hidden sm:inline-flex p-1.5 sm:p-2 rounded-lg text-[#CBD4E3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
             >
               <RotateCcw className="w-4 h-4" />
             </button>

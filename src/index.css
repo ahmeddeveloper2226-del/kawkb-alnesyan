@@ -323,14 +323,13 @@ button {
 .reader-enter {
   animation: readerEnter 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+/* opacity only: a transform here would trap the reader's fixed toolbar inside this element */
 @keyframes readerEnter {
   from {
     opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
 @keyframes fadeSlideDown {
@@ -417,5 +416,29 @@ button {
 @media (max-aspect-ratio: 4/5) {
   .sky-plate {
     object-position: 74% 38%;
+  }
+}
+
+/* One-screen layout: the page never scrolls (drawers/modals scroll inside themselves) */
+html.no-scroll,
+html.no-scroll body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html.no-scroll #root {
+  height: 100dvh;
+  overflow: hidden;
+}
+.reader-shell canvas {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Printing the site would print the novel: print nothing */
+@media print {
+  body {
+    display: none !important;
   }
 }

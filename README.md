@@ -31,8 +31,9 @@ In the repo: **Settings → Pages → Source: Deploy from a branch → `gh-pages
 - `src/three/lunarScene.ts` — ship landing choreography, exhaust, dust, terminator line
 - `src/three/skyBlackHole.ts` — lensed star sky + Gargantua-style black hole shader
 - `src/three/terrainShared.ts` / `terrainWorker.ts` — moon terrain built in a Web Worker
-- `public/preview/kawkab-al-nisyan-preview.pdf` — pre-rendered built-in preview edition
-  (regenerate with `src/lib/pdfGenerator.ts` if the preview text changes)
+- `public/book/novel.bin` — the full novel, packed (obfuscated) so no plain PDF is served.
+  To update it: `node scripts/pack-novel.mjs "path/to/novel.pdf"`, then update the chapter
+  page ranges in `src/lib/novelContent.ts`.
 - `src/components/ThreeBookStage.tsx` — 3D hardcover book + page flip
 - `src/components/PdfReaderView.tsx` — two-page (computer) / single-page (phone) reader
 - `src/lib/viewMode.ts` — computer ⇄ phone layout switch (header buttons)
