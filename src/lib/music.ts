@@ -93,8 +93,10 @@ export function setMusic(on: boolean) {
 }
 
 /** Start the score after the first visuals are on screen (doesn't compete with the ship download). */
+let started = false;
 export function startMusicSoon(delayMs = 1500) {
-  if (!musicPreference()) return;
+  if (!musicPreference() || started) return;
+  started = true;
   wanted = true;
   window.setTimeout(() => {
     if (wanted) void tryPlay();

@@ -23,10 +23,10 @@ import {
   signInWithGoogle,
   signOutUser,
   submitChapterReviewAndUnlock,
-  testConnection,
 } from './lib/backend';
 import { withTimeout } from './lib/timeout';
 import { fetchNovelPdf } from './lib/novelAsset';
+import { setBookDoc } from './lib/readerBridge';
 import {
   clearCachedOfficialPdf,
   loadCachedOfficialPdf,
@@ -100,7 +100,7 @@ function KawkabApp() {
   useEffect(() => {
     if (isAdminRoute) return;
     audioEngine.setSfx(musicPreference());
-    startMusicSoon(1500);
+    // Music starts at touchdown (see onLanded) so its stream never competes with the ship.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -166,7 +166,8 @@ function KawkabApp() {
     setIntroRun((n) => n + 1);
     waitingForLandingRef.current = true;
     // Safety net only (very slow network / model failure): never strand the reader.
-    schedule(() => runBookSequence(), 32000);
+    // Safety net only: on a very slow connection the book still opens; the ship lands when it arrives.
+    schedule(() => runBookSequence(), 11000);
   }, [clearChoreographyTimers, schedule, runBookSequence]);
 
   const skipToReading = useCallback(() => {
@@ -186,11 +187,18 @@ function KawkabApp() {
   }, []);
 
   useEffect(() => {
-    preloadBackendWhenIdle(isAdminRoute ? 0 : 2500);
-    window.setTimeout(() => void testConnection().catch(() => {}), 6000);
+    // Firebase (~600 KB) only once the reader is up, never during the landing/book animation.
+    if (isAdminRoute) preloadBackendWhenIdle(0);
   }, [isAdminRoute]);
 
   useEffect(() => () => clearChoreographyTimers(), [clearChoreographyTimers]);
+
+  const backendKickedRef = useRef(false);
+  useEffect(() => {
+    if (stage !== 'reading' || backendKickedRef.current) return;
+    backendKickedRef.current = true;
+    preloadBackendWhenIdle(2000);
+  }, [stage]);
 
   // One-screen experience: no page scrolling anywhere except the private author studio.
   useEffect(() => {
@@ -334,28 +342,10 @@ function KawkabApp() {
   }, []);
 
   // Capture crisp snapshots of opening spread for the real Three.js 3D book
-  // Rendered only once the ship has landed (book rising): keeps the flight free of main-thread work.
-  const bookPagesWanted = stage !== 'intro';
+  // The 3D book prints its opening pages straight from the PDF (no image encoding on the way).
   useEffect(() => {
-    if (!pdfDoc || !bookPagesWanted) return;
-    let cancelled = false;
-    const captureInitial = async () => {
-      try {
-        const p1 = await renderPdfPageDataUrl(pdfDoc, 1, 0.9);
-        const p2 = pdfDoc.numPages >= 2 ? await renderPdfPageDataUrl(pdfDoc, 2, 0.9) : p1;
-        if (!cancelled) {
-          setCurrentRightPreview(p1);
-          setCurrentLeftPreview(p2);
-        }
-      } catch {
-        // placeholder textures remain visible
-      }
-    };
-    void captureInitial();
-    return () => {
-      cancelled = true;
-    };
-  }, [pdfDoc, bookPagesWanted]);
+    setBookDoc(pdfDoc);
+  }, [pdfDoc]);
 
   const currentChapter = useMemo(() => {
     const match = chapters.find(
@@ -592,7 +582,10 @@ function KawkabApp() {
         stage={stage}
         isAdminRoute={isAdminRoute}
         introRun={introRun}
-        onLanded={() => window.setTimeout(runBookSequence, 150)}
+        onLanded={() => {
+          startMusicSoon(0);
+          window.setTimeout(runBookSequence, 150);
+        }}
         onUnavailable={() => runBookSequence()}
       />
 

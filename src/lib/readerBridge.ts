@@ -42,6 +42,15 @@ export function subscribeSpread(cb: () => void): () => void {
   return () => listeners.delete(cb);
 }
 
+let bookDoc: PdfDocumentHandle | null = null;
+/** The open novel, so the 3D book can print its first pages during the opening sequence. */
+export function setBookDoc(doc: PdfDocumentHandle | null) {
+  bookDoc = doc;
+}
+export function getBookDoc(): PdfDocumentHandle | null {
+  return bookDoc;
+}
+
 /** True once the 3D book is ready to be the reader (WebGL available). */
 export function setBook3dActive(on: boolean) {
   if (book3d === on) return;

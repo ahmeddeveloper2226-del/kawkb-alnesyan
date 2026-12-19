@@ -5,6 +5,7 @@ import { noise2 } from '../lib/noise';
 import { prefetchShipModel } from '../lib/device';
 import { createSkyBlackHole } from './skyBlackHole';
 import { getStageRenderer } from './stageRenderer';
+import TerrainWorker from './terrainWorker?worker&inline';
 import { generateTerrain, LAND as LAND_XZ, terrainHeight, type TerrainData } from './terrainShared';
 
 /**
@@ -143,20 +144,32 @@ interface Plume {
 }
 
 function terrainAsync(segs: number, texSize: number, rocks: number): Promise<TerrainData> {
+  // Inline worker (bundled as a blob: no extra network request that can get stuck in a queue)
+  // plus a hard fallback: if it has not answered quickly, build on the main thread.
   return new Promise((resolve) => {
+    let done = false;
+    const finish = (d: TerrainData) => {
+      if (done) return;
+      done = true;
+      resolve(d);
+    };
+    const fallback = window.setTimeout(() => finish(generateTerrain(segs, texSize, rocks)), 1200);
     try {
-      const worker = new Worker(new URL('./terrainWorker.ts', import.meta.url), { type: 'module' });
+      const worker = new TerrainWorker();
       worker.onmessage = (e: MessageEvent<TerrainData>) => {
-        resolve(e.data);
+        window.clearTimeout(fallback);
+        finish(e.data);
         worker.terminate();
       };
       worker.onerror = () => {
+        window.clearTimeout(fallback);
         worker.terminate();
-        resolve(generateTerrain(segs, texSize, rocks));
+        finish(generateTerrain(segs, texSize, rocks));
       };
       worker.postMessage({ segs, texSize, rockCount: rocks });
     } catch {
-      resolve(generateTerrain(segs, texSize, rocks));
+      window.clearTimeout(fallback);
+      finish(generateTerrain(segs, texSize, rocks));
     }
   });
 }

@@ -6,9 +6,16 @@ import type { User } from 'firebase/auth';
  */
 type FirebaseModule = typeof import('./firebase');
 let modPromise: Promise<FirebaseModule> | null = null;
+let markRequested: () => void = () => {};
+const requested = new Promise<void>((res) => {
+  markRequested = res;
+});
 
 export function loadBackend(): Promise<FirebaseModule> {
-  if (!modPromise) modPromise = import('./firebase');
+  if (!modPromise) {
+    modPromise = import('./firebase');
+    markRequested();
+  }
   return modPromise;
 }
 
@@ -23,9 +30,13 @@ export function preloadBackendWhenIdle(delayMs = 2500): void {
 export function onAuthChange(cb: (user: User | null) => void): () => void {
   let unsub: (() => void) | undefined;
   let dead = false;
-  void loadBackend().then((m) => {
-    if (!dead) unsub = m.subscribeAuth(cb);
-  });
+  // Subscribe only once Firebase is loaded for another reason (idle preload / sign-in click),
+  // so the listener alone never pulls the SDK into the intro.
+  void requested
+    .then(() => loadBackend())
+    .then((m) => {
+      if (!dead) unsub = m.subscribeAuth(cb);
+    });
   return () => {
     dead = true;
     unsub?.();
