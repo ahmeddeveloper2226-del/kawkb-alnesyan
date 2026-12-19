@@ -13,6 +13,8 @@ export interface SkyBlackHole {
   mesh: THREE.Mesh;
   /** Render the sky into its half-resolution target (call once per frame before the main pass). */
   prepass: (renderer: THREE.WebGLRenderer) => void;
+  /** Compile the sky shader ahead of time (non-blocking). */
+  warm: (renderer: THREE.WebGLRenderer) => Promise<void>;
   update: (time: number, parallaxX: number, parallaxY: number, readBlend: number) => void;
   resize: (wPx: number, hPx: number, cssW: number, cssH: number) => void;
   dispose: () => void;
@@ -35,7 +37,9 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
   };
 
   const loader = new THREE.TextureLoader();
+  let pendingUpload: THREE.WebGLRenderer | null = null;
   const tex = loader.load(skyUrl, () => {
+    if (pendingUpload) pendingUpload.initTexture(tex);
     uniforms.uReady.value = 1;
     onReady?.();
   });
@@ -309,6 +313,16 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
 
   return {
     mesh,
+    warm: async (renderer) => {
+      try {
+        await renderer.compileAsync(skyScene, orthoCam);
+      } catch {
+        // compiles on first use instead
+      }
+      // upload the sky photo now (or as soon as it arrives) instead of on the first drawn frame
+      if (uniforms.uReady.value) renderer.initTexture(tex);
+      else pendingUpload = renderer;
+    },
     prepass: (renderer) => {
       if (!uniforms.uReady.value) return;
       const prev = renderer.getRenderTarget();

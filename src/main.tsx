@@ -5,6 +5,19 @@ import { prefetchNovel } from './lib/novelAsset';
 import { warmPdfjs } from './lib/pdfEngine';
 import './index.css';
 
+if (import.meta.env.DEV) {
+  // dev-only: record long main-thread tasks for performance checks
+  const w = window as unknown as { __long: [number, number][] };
+  w.__long = [];
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) w.__long.push([Math.round(e.startTime), Math.round(e.duration)]);
+    }).observe({ type: 'longtask', buffered: true });
+  } catch {
+    // unsupported
+  }
+}
+
 // Kick off the ship download immediately (parallel with everything else).
 if (!window.location.hash.startsWith('#/admin')) {
   void prefetchShipModel()

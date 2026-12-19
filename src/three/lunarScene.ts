@@ -6,6 +6,7 @@ import { prefetchShipModel } from '../lib/device';
 import { createSkyBlackHole } from './skyBlackHole';
 import { getStageRenderer } from './stageRenderer';
 import TerrainWorker from './terrainWorker?worker&inline';
+import { warmUpScene } from './warmup';
 import { generateTerrain, LAND as LAND_XZ, terrainHeight, type TerrainData } from './terrainShared';
 
 /**
@@ -307,9 +308,14 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     rocks.computeBoundingSphere();
     scene.add(rocks);
     disposables.push(geo, mat, map, normalMap, rockGeo, rockMat);
-    terrainReady = true;
-    renderer.compile(scene, camera);
-    opts.onSceneReady?.();
+    // Build every GPU program (incl. the sky pass) in the background BEFORE the first frame,
+    // so the first visit is as smooth as a repeat visit (no shader compiles mid-animation).
+    void Promise.all([warmUpScene(renderer, scene, camera), sky.warm(renderer)]).then(() => {
+      if (disposed) return;
+      terrainReady = true;
+      if (import.meta.env.DEV) performance.mark('terrain-ready');
+      opts.onSceneReady?.();
+    });
   });
 
   // ---------- touchdown blast decal ----------
@@ -462,8 +468,13 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
       addNav(size.x / 2 - 0.1, size.y * 0.55, 0, 0x2aff6a, 0, false);
       addNav(0, size.y - 0.1, -size.z * 0.3, 0xffffff, 0.5, true);
 
-      modelLoaded = true;
+      // Pre-build the ship's programs/textures (with its engine light counted) before it appears.
       shipRoot.visible = true;
+      void warmUpScene(renderer, scene, camera).then(() => {
+        if (disposed) return;
+        modelLoaded = true;
+        if (import.meta.env.DEV) performance.mark('ship-ready');
+      });
   };
   prefetchShipModel()
     .then((buf) => {
@@ -678,6 +689,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   let touchdownFired = false;
   let landedNotified = reducedMotion;
   let shadowsFrozen = false;
+  let framesDrawn = 0;
 
   let pointerX = 0;
   let pointerY = 0;
@@ -697,11 +709,15 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     if (!terrainReady) return false;
     const dt = Math.min(0.05, realDt); // physics/smoothing step
     const frozen = import.meta.env.DEV && (window as unknown as { __freeze?: boolean }).__freeze;
-    if (modelLoaded && !frozen) missionT += realDt * timeScale; // story clock follows real time
+    // Let the first frames (shadow map, first uploads) pass before anything moves, so their one-off
+    // cost never shows up as a hitch in the flight.
+    framesDrawn++;
+    if (modelLoaded && !frozen && framesDrawn > 4) missionT += realDt * timeScale; // story clock = real time
     if (missionT > T_TOUCHDOWN + 1) timeScale = 1;
     const t = missionT;
     const time = now / 1000;
 
+    shipRoot.visible = modelLoaded;
     if (modelLoaded) {
       evalShip(t);
       shipRoot.position.set(state.pos.x, state.pos.y + groundY, state.pos.z);
@@ -755,7 +771,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
         (p.glow.material as THREE.SpriteMaterial).opacity = I * 0.85;
       }
       engineLight.intensity = (state.retroThrust * 38 + state.mainThrust * 10) * flick;
-      engineLight.visible = engineLight.intensity > 0.05;
+      // (never toggle light visibility: changing the light count recompiles every lit material)
 
       if (state.retroThrust > 0.05 && state.alt < 9) {
         const power = state.retroThrust * (1 - state.alt / 9);
@@ -806,7 +822,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
 
   if (import.meta.env.DEV) {
     (window as unknown as Record<string, unknown>).__lunar = {
-      camera, scene, state, camCinema, lookCinema, camRead, lookRead, shipRoot,
+      camera, scene, state, camCinema, lookCinema, camRead, lookRead, shipRoot, renderer,
       setT: (v: number) => (missionT = v),
       info: () => ({ size: stage.size(), terrainReady, modelLoaded, missionT }),
     };

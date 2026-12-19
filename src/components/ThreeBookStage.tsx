@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { whenStageRenderer, type StageRenderer } from '../three/stageRenderer';
+import { warmUpScene } from '../three/warmup';
 import { getRenderedPage, PAPER_TONE } from '../lib/pdfEngine';
 import { getBookDoc, getSpread, setBook3dActive, subscribeSpread, type SpreadState } from '../lib/readerBridge';
 import { BACK_COVER_URL, FRONT_COVER_URL, NOVEL_META } from '../lib/novelContent';
@@ -417,12 +418,12 @@ export function ThreeBookStage({
       disposables,
     };
 
-    const frontCoverTex = texLoader.load(FRONT_COVER_URL);
+    const frontCoverTex = texLoader.load(FRONT_COVER_URL, (t) => renderer.initTexture(t));
     frontCoverTex.colorSpace = THREE.SRGBColorSpace;
     frontCoverTex.anisotropy = maxAniso;
     disposables.push(frontCoverTex);
 
-    const backCoverTex = texLoader.load(BACK_COVER_URL);
+    const backCoverTex = texLoader.load(BACK_COVER_URL, (t) => renderer.initTexture(t));
     backCoverTex.colorSpace = THREE.SRGBColorSpace;
     backCoverTex.anisotropy = maxAniso;
     disposables.push(backCoverTex);
@@ -665,7 +666,7 @@ export function ThreeBookStage({
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       // Unlit and not tone-mapped: the printed page shows its true colours, like real paper.
-      const mat = new THREE.MeshBasicMaterial({ map: innerPaperBase, vertexColors: true, toneMapped: false });
+      const mat = new THREE.MeshBasicMaterial({ map: innerPaperBase, vertexColors: true, toneMapped: false, transparent: true });
       readMats.push(mat);
       const mesh = new THREE.Mesh(geo, mat);
       readGroup.add(mesh);
@@ -675,12 +676,12 @@ export function ThreeBookStage({
     const readLeftMat = makeReadPage(-1);
     // Hardcover rim + visible page-stack edges around the reading spread.
     {
-      const rimMat = new THREE.MeshBasicMaterial({ color: 0x0e1118, toneMapped: false });
+      const rimMat = new THREE.MeshBasicMaterial({ color: 0x0e1118, toneMapped: false, transparent: true });
       readMats.push(rimMat);
       const rim = new THREE.Mesh(new THREE.PlaneGeometry(PAGE_W * 2 + 0.26, PAGE_H + 0.22), rimMat);
       rim.position.set(0, 0, -0.1); // behind the deepest point of the gutter curl
       readGroup.add(rim);
-      const edgeMat = new THREE.MeshBasicMaterial({ map: edgeVertTex, color: 0xd9c79f, toneMapped: false });
+      const edgeMat = new THREE.MeshBasicMaterial({ map: edgeVertTex, color: 0xd9c79f, toneMapped: false, transparent: true });
       readMats.push(edgeMat);
       [-1, 1].forEach((side) => {
         const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.045, PAGE_H - 0.02), edgeMat);
@@ -690,7 +691,7 @@ export function ThreeBookStage({
         strip2.position.set(side * (PAGE_W + 0.06), 0, -0.08);
         readGroup.add(strip2);
       });
-      const tailMat = new THREE.MeshBasicMaterial({ color: 0xc94a1f, toneMapped: false, side: THREE.DoubleSide });
+      const tailMat = new THREE.MeshBasicMaterial({ color: 0xc94a1f, toneMapped: false, transparent: true, side: THREE.DoubleSide });
       readMats.push(tailMat);
       const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.36), tailMat);
       ribbon.position.set(0, -PAGE_H / 2 - 0.2, -0.09);
@@ -731,7 +732,6 @@ export function ThreeBookStage({
     const motes = new THREE.Points(moteGeo, moteMat);
     scene.add(motes);
 
-    renderer.compile(scene, camera);
 
     let pointerX = 0;
     let pointerY = 0;
@@ -968,6 +968,7 @@ export function ThreeBookStage({
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = maxAniso;
           disposables.push(tex);
+          renderer.initTexture(tex);
           if (shown || openingPagesFor) return; // live pages already in place
           setPage(mat, tex);
         });
@@ -1153,10 +1154,11 @@ export function ThreeBookStage({
       if (readFade !== lastReadFade) {
         lastReadFade = readFade;
         const fading = readFade < 0.999;
+        void fading;
+        // Always transparent (opacity 1 when settled): one shader variant, pre-built at start-up,
+        // so starting to read never triggers a compile.
         readMats.forEach((m) => {
-          m.transparent = fading;
           m.opacity = readFade;
-          m.needsUpdate = true;
         });
       }
       if (cur !== 'zoom_in' && cur !== 'reading' && cur !== 'chapter_gate') {
@@ -1169,6 +1171,11 @@ export function ThreeBookStage({
       return bookRoot.visible;
     };
 
+    // Pre-build all book programs (covers, pages, flip sheet, reading spread, halo) and upload its
+    // textures in the background now — after every material tweak above, so nothing recompiles
+    // later when the book appears or reading starts.
+    applyTint(getSpread().tint);
+    void warmUpScene(renderer, scene, camera);
     const removeLayer = stageR.addLayer({ scene, camera, order: 10, exposure: 1.06, update: tick, resize: onResize });
     if (import.meta.env.DEV) {
       (window as unknown as Record<string, unknown>).__book = {
