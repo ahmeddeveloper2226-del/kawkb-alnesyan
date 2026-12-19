@@ -959,6 +959,22 @@ export function ThreeBookStage({
       spreadSeq = st.seq;
       void showSpread(st).then(() => warmNeighbours(st));
     };
+    // Instant first spread: pages 1–2 ship as tiny pre-rendered images, so the book opens on its
+    // real first pages even before the full novel has downloaded (live pages replace them later).
+    {
+      const base = import.meta.env.BASE_URL;
+      const load = (file: string, mat: THREE.MeshStandardMaterial) =>
+        texLoader.load(`${base}book/${file}`, (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = maxAniso;
+          disposables.push(tex);
+          if (shown || openingPagesFor) return; // live pages already in place
+          setPage(mat, tex);
+        });
+      load('p1.webp', rightBaseMat);
+      load('p2.webp', leftBaseMat);
+    }
+
     // Print the opening spread on the book's real pages during the rise/spin (idle-time render,
     // straight from the PDF: no JPEG encoding, so the spin never stutters).
     let openingPagesFor: unknown = null;

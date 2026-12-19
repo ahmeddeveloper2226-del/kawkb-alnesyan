@@ -480,6 +480,18 @@ export function PdfReaderView({
         </button>
       </div>
 
+      {/* While the novel is still arriving: a quiet note instead of dead arrows */}
+      {book3d && isLoadingPdf && (
+        <div
+          className="fixed left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-[#0D1119]/90 border border-white/15 text-[11px] text-[#D6DEEC] flex items-center gap-2 pointer-events-none"
+          style={{ bottom: `calc(env(safe-area-inset-bottom) + ${dockSpace + 6}px)` }}
+          role="status"
+        >
+          <span className="w-3 h-3 rounded-full border-2 border-white/25 border-t-[#E85D2A] animate-spin" />
+          جارٍ تجهيز صفحات الرواية…
+        </div>
+      )}
+
       {/* End-of-Chapter Unlock Card */}
       {isAtChapterEnd && !endCardHidden && (
         <div

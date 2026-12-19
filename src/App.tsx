@@ -26,6 +26,7 @@ import {
 } from './lib/backend';
 import { withTimeout } from './lib/timeout';
 import { fetchNovelPdf } from './lib/novelAsset';
+import { prefetchShipModel } from './lib/device';
 import { setBookDoc } from './lib/readerBridge';
 import {
   clearCachedOfficialPdf,
@@ -275,8 +276,9 @@ function KawkabApp() {
     const bootPdf = async () => {
       setIsLoadingPdf(true);
       setPdfError(null);
-      // 1) The bundled novel: already downloading since page open — open it right away.
+      // 1) The bundled novel. It downloads right after the ship (never competing with it).
       try {
+        await Promise.race([prefetchShipModel().catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
         const builtInBytes = await fetchNovelPdf();
         const docHandle = await loadPdfFromBytes(builtInBytes);
         if (cancelled) {
