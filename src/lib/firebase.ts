@@ -3,6 +3,7 @@ import { getAnalytics, isSupported as analyticsSupported } from 'firebase/analyt
 import {
   browserLocalPersistence,
   getAuth,
+  onAuthStateChanged,
   getRedirectResult,
   GoogleAuthProvider,
   setPersistence,
@@ -31,6 +32,14 @@ import {
 } from 'firebase/firestore';
 import { firebaseConfig } from './firebaseConfig';
 import type { ChapterDefinition, ChapterReview, UserProgress } from './types';
+import {
+  REVIEW_MAX_CHAPTER_TITLE,
+  REVIEW_MAX_COMMENT,
+  REVIEW_MAX_DISPLAY_NAME,
+  REVIEW_MIN_COMMENT,
+} from './reviewLimits';
+import { withTimeout } from './timeout';
+export { REVIEW_MAX_COMMENT, REVIEW_MIN_COMMENT };
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
@@ -39,6 +48,10 @@ auth.languageCode = 'ar';
 void setPersistence(auth, browserLocalPersistence).catch(() => {});
 // Complete a redirect sign-in (used as a fallback when popups are blocked on phones).
 void getRedirectResult(auth).catch(() => {});
+
+export function subscribeAuth(cb: (user: User | null) => void): () => void {
+  return onAuthStateChanged(auth, cb);
+}
 
 // Analytics only where supported (skips blocked/unsupported browsers silently).
 void analyticsSupported()
@@ -145,10 +158,6 @@ export async function signOutUser(): Promise<void> {
 }
 
 // Defensive sanitizers synced verbatim with firebase-blueprint.json
-export const REVIEW_MAX_COMMENT = 1000;
-export const REVIEW_MIN_COMMENT = 5;
-export const REVIEW_MAX_DISPLAY_NAME = 80;
-export const REVIEW_MAX_CHAPTER_TITLE = 120;
 const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 const CHUNK_CHAR_LIMIT = 640000; // safe margin below 700KB rule limit & 1MB Firestore doc limit
 
@@ -195,23 +204,6 @@ export interface OfficialNovelConfig {
   chapters: ChapterDefinition[];
   updatedBy: string;
   updatedAt: Date | null;
-}
-
-/** Reject if a network call stalls (e.g. Firestore not provisioned / offline) so the UI never hangs. */
-export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const id = window.setTimeout(() => reject(new Error('timeout')), ms);
-    promise.then(
-      (v) => {
-        window.clearTimeout(id);
-        resolve(v);
-      },
-      (e) => {
-        window.clearTimeout(id);
-        reject(e);
-      }
-    );
-  });
 }
 
 export async function fetchOfficialNovelConfig(): Promise<OfficialNovelConfig | null> {

@@ -24,7 +24,6 @@ export function CinematicIntro({ onSkip }: CinematicIntroProps) {
         style={{
           background:
             'radial-gradient(ellipse at center, rgba(220, 230, 244, 0.08) 0%, rgba(160, 175, 196, 0.03) 50%, transparent 75%)',
-          filter: 'blur(36px)',
         }}
       />
 
@@ -36,7 +35,7 @@ export function CinematicIntro({ onSkip }: CinematicIntroProps) {
         <h1
           className="anim-title-zoom-out font-literary font-bold text-[#F5F8FC] leading-[1.15]"
           style={{
-            fontSize: 'clamp(3.3rem, 11vw, 7.8rem)',
+            fontSize: 'clamp(2.5rem, 13vw, 7.8rem)',
             textShadow:
               '0 4px 18px rgba(0, 0, 0, 0.85), 0 0 42px rgba(210, 226, 255, 0.35), 0 0 90px rgba(232, 93, 42, 0.2)',
           }}

@@ -1,0 +1,180 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/**
+ * ONE WebGL context for the whole site (moon + ship + sky + black hole + 3D book).
+ * Two contexts doubled GPU memory and compositing cost on phones; layers now share
+ * a single renderer and a single requestAnimationFrame loop.
+ */
+export interface StageLayer {
+  scene: THREE.Scene;
+  camera: THREE.Camera;
+  order: number;
+  exposure?: number;
+  /** Advance the layer; return false to skip drawing it this frame. */
+  update: (dt: number, now: number) => boolean;
+  resize?: (w: number, h: number) => void;
+}
+
+export interface StageRenderer {
+  renderer: THREE.WebGLRenderer;
+  canvas: HTMLCanvasElement;
+  envTexture: THREE.Texture;
+  isPhone: boolean;
+  maxAnisotropy: number;
+  addLayer: (layer: StageLayer) => () => void;
+  /** Throttle to ~30 fps (used while reading on phones: the scene is nearly static). */
+  setLowPower: (low: boolean) => void;
+  size: () => { w: number; h: number };
+}
+
+let instance: StageRenderer | null = null;
+let failed = false;
+const waiters: ((r: StageRenderer | null) => void)[] = [];
+
+function detectPhone(): boolean {
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+  return coarse || Math.min(screen.width, screen.height) < 820;
+}
+
+export function getStageRenderer(): StageRenderer | null {
+  if (instance || failed) return instance;
+  try {
+    instance = create();
+  } catch {
+    failed = true;
+  }
+  waiters.splice(0).forEach((w) => w(instance));
+  return instance;
+}
+
+export function whenStageRenderer(): Promise<StageRenderer | null> {
+  if (instance || failed) return Promise.resolve(instance);
+  return new Promise((res) => waiters.push(res));
+}
+
+function create(): StageRenderer {
+  const isPhone = detectPhone();
+  const canvas = document.createElement('canvas');
+  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: !isPhone || (window.devicePixelRatio || 1) < 2,
+    alpha: true,
+    powerPreference: 'high-performance',
+    stencil: false,
+  });
+  renderer.autoClear = false;
+  renderer.setClearColor(0x000000, 0);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = true;
+
+  const maxDpr = isPhone ? 1.3 : 1.6;
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, maxDpr);
+  renderer.setPixelRatio(pixelRatio);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+
+  const layers: StageLayer[] = [];
+  let w = 1;
+  let h = 1;
+  const resize = () => {
+    const parent = canvas.parentElement;
+    w = Math.max(1, parent?.clientWidth || window.innerWidth);
+    h = Math.max(1, parent?.clientHeight || window.innerHeight);
+    renderer.setSize(w, h, false);
+    layers.forEach((l) => l.resize?.(w, h));
+  };
+  const ro = new ResizeObserver(resize);
+  const attachObserver = () => {
+    if (canvas.parentElement) {
+      ro.observe(canvas.parentElement);
+      resize();
+    } else {
+      requestAnimationFrame(attachObserver);
+    }
+  };
+  attachObserver();
+
+  canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+
+  // ---------- adaptive resolution: keep frame time under budget ----------
+  let acc = 0;
+  let count = 0;
+  const adapt = (ms: number) => {
+    acc += ms;
+    count++;
+    if (count < 60) return;
+    const avg = acc / count;
+    acc = 0;
+    count = 0;
+    const minDpr = isPhone ? 0.8 : 1;
+    const before = pixelRatio;
+    if (avg > 21 && pixelRatio > minDpr) {
+      pixelRatio = Math.max(minDpr, pixelRatio - 0.15);
+    } else if (avg < 12 && pixelRatio < Math.min(window.devicePixelRatio || 1, maxDpr)) {
+      pixelRatio = Math.min(maxDpr, pixelRatio + 0.1);
+    }
+    if (pixelRatio !== before) {
+      renderer.setPixelRatio(pixelRatio);
+      renderer.setSize(w, h, false);
+      layers.forEach((l) => l.resize?.(w, h)); // shaders that work in device pixels must re-measure
+    }
+  };
+
+  let lowPower = false;
+  let skip = false;
+  let last = performance.now();
+  const loop = (now: number) => {
+    requestAnimationFrame(loop);
+    if (document.hidden) {
+      last = now;
+      return;
+    }
+    if (lowPower) {
+      skip = !skip;
+      if (skip) return;
+    }
+    const frameMs = now - last;
+    const dt = Math.min(0.05, Math.max(0.0005, frameMs / 1000));
+    last = now;
+    if (!lowPower) adapt(frameMs);
+
+    renderer.clear(true, true, true);
+    let drawn = 0;
+    for (const layer of layers) {
+      if (!layer.update(dt, now)) continue;
+      if (drawn > 0) renderer.clearDepth();
+      renderer.toneMappingExposure = layer.exposure ?? 1;
+      renderer.render(layer.scene, layer.camera);
+      drawn++;
+    }
+  };
+  requestAnimationFrame(loop);
+
+  return {
+    renderer,
+    canvas,
+    envTexture,
+    isPhone,
+    maxAnisotropy: Math.min(isPhone ? 4 : 8, renderer.capabilities.getMaxAnisotropy()),
+    addLayer: (layer) => {
+      layers.push(layer);
+      layers.sort((a, b) => a.order - b.order);
+      layer.resize?.(w, h);
+      return () => {
+        const i = layers.indexOf(layer);
+        if (i >= 0) layers.splice(i, 1);
+      };
+    },
+    setLowPower: (low) => {
+      lowPower = low;
+    },
+    size: () => ({ w, h }),
+  };
+}

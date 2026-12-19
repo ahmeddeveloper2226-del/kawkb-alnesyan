@@ -1,12 +1,30 @@
-import * as pdfjsLib from 'pdfjs-dist';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+export type PdfDocumentHandle = PDFDocumentProxy;
 
-export type PdfDocumentHandle = pdfjsLib.PDFDocumentProxy;
+// pdf.js (~450 KB) is loaded on demand, not in the first download.
+let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
+function loadPdfjs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = import('pdfjs-dist').then((m) => {
+      m.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+      return m;
+    });
+  }
+  return pdfjsPromise;
+}
+
+/** The built-in Arabic preview edition, pre-rendered once and shipped as a static file. */
+export async function fetchBuiltInPreviewPdf(): Promise<Uint8Array> {
+  const res = await fetch(`${import.meta.env.BASE_URL}preview/kawkab-al-nisyan-preview.pdf`);
+  if (!res.ok) throw new Error('preview pdf missing');
+  return new Uint8Array(await res.arrayBuffer());
+}
 
 export async function loadPdfFromBytes(bytes: Uint8Array | ArrayBuffer): Promise<PdfDocumentHandle> {
   const copy = bytes instanceof Uint8Array ? bytes.slice() : new Uint8Array(bytes.slice(0));
+  const pdfjsLib = await loadPdfjs();
   const loadingTask = pdfjsLib.getDocument({ data: copy });
   return await loadingTask.promise;
 }

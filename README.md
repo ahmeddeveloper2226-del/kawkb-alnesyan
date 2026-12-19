@@ -27,8 +27,13 @@ In the repo: **Settings → Pages → Source: Deploy from a branch → `gh-pages
 
 ## Structure
 
-- `src/three/lunarScene.ts` — moon terrain, ship landing choreography, exhaust, dust
+- `src/three/stageRenderer.ts` — single shared WebGL renderer/loop (moon + book), adaptive resolution
+- `src/three/lunarScene.ts` — ship landing choreography, exhaust, dust, terminator line
+- `src/three/skyBlackHole.ts` — lensed star sky + Gargantua-style black hole shader
+- `src/three/terrainShared.ts` / `terrainWorker.ts` — moon terrain built in a Web Worker
+- `public/preview/kawkab-al-nisyan-preview.pdf` — pre-rendered built-in preview edition
+  (regenerate with `src/lib/pdfGenerator.ts` if the preview text changes)
 - `src/components/ThreeBookStage.tsx` — 3D hardcover book + page flip
 - `src/components/PdfReaderView.tsx` — two-page (computer) / single-page (phone) reader
 - `src/lib/viewMode.ts` — computer ⇄ phone layout switch (header buttons)
-- `public/models/shuttle.glb` — ORORA 7 model (meshopt + WebP compressed)
+- `public/models/shuttle.glb` / `shuttle-mobile.glb` — ORORA 7 model (desktop 2K / phone 1K textures, meshopt + WebP)

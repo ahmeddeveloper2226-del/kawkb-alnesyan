@@ -1,0 +1,53 @@
+import type { User } from 'firebase/auth';
+
+/**
+ * Lazy facade over ./firebase so the ~600 KB Firebase SDK is NOT part of the first download.
+ * It is fetched in the background once the page is idle (or immediately when needed).
+ */
+type FirebaseModule = typeof import('./firebase');
+let modPromise: Promise<FirebaseModule> | null = null;
+
+export function loadBackend(): Promise<FirebaseModule> {
+  if (!modPromise) modPromise = import('./firebase');
+  return modPromise;
+}
+
+/** Start loading after first paint, during idle time. */
+export function preloadBackendWhenIdle(delayMs = 2500): void {
+  const go = () => void loadBackend();
+  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void })
+    .requestIdleCallback;
+  window.setTimeout(() => (ric ? ric(go, { timeout: 2000 }) : go()), delayMs);
+}
+
+export function onAuthChange(cb: (user: User | null) => void): () => void {
+  let unsub: (() => void) | undefined;
+  let dead = false;
+  void loadBackend().then((m) => {
+    if (!dead) unsub = m.subscribeAuth(cb);
+  });
+  return () => {
+    dead = true;
+    unsub?.();
+  };
+}
+
+type Fn<K extends keyof FirebaseModule> = FirebaseModule[K] extends (...a: infer A) => infer R
+  ? (...a: A) => Promise<Awaited<R>>
+  : never;
+
+function lazy<K extends keyof FirebaseModule>(name: K): Fn<K> {
+  return ((...args: unknown[]) =>
+    loadBackend().then((m) => (m[name] as unknown as (...a: unknown[]) => unknown)(...args))) as Fn<K>;
+}
+
+export const signInWithGoogle = lazy('signInWithGoogle');
+export const signOutUser = lazy('signOutUser');
+export const fetchAllChapterReviews = lazy('fetchAllChapterReviews');
+export const fetchOfficialNovelConfig = lazy('fetchOfficialNovelConfig');
+export const fetchOfficialNovelBytes = lazy('fetchOfficialNovelBytes');
+export const fetchUserProgress = lazy('fetchUserProgress');
+export const persistLastReadPage = lazy('persistLastReadPage');
+export const submitChapterReviewAndUnlock = lazy('submitChapterReviewAndUnlock');
+export const deleteOwnReview = lazy('deleteOwnReview');
+export const testConnection = lazy('testConnection');

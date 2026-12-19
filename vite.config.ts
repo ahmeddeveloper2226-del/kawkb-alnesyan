@@ -18,9 +18,7 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/three')) return 'three';
-          if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) return 'firebase';
-          if (id.includes('node_modules/pdfjs-dist')) return 'pdfjs';
-          if (id.includes('node_modules/pdf-lib') || id.includes('node_modules/@pdf-lib')) return 'pdflib';
+          // Firebase and pdf.js are dynamically imported: let them form their own lazy chunks.
           return undefined;
         },
       },

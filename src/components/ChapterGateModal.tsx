@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Lock, Star, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import { REVIEW_MAX_COMMENT, REVIEW_MIN_COMMENT } from '../lib/firebase';
+import { REVIEW_MAX_COMMENT, REVIEW_MIN_COMMENT } from '../lib/reviewLimits';
 import type { ChapterDefinition } from '../lib/types';
 
 const RATING_LABELS: Record<number, string> = {

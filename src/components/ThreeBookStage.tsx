@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { whenStageRenderer, type StageRenderer } from '../three/stageRenderer';
 import { BACK_COVER_URL, FRONT_COVER_URL, NOVEL_META } from '../lib/novelContent';
 import type { StagePhase } from '../lib/types';
 
@@ -16,20 +16,6 @@ interface ThreeBookStageProps {
 }
 
 const _vec3 = new THREE.Vector3();
-
-function detectSoftwareGl(): boolean {
-  try {
-    const gl = document.createElement('canvas').getContext('webgl2');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
 
 function createPaperEdgesTexture(isHorizontal: boolean): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -283,50 +269,32 @@ export function ThreeBookStage({
   }, [stage, currentRightPreview, currentLeftPreview, nextRightPreview, nextLeftPreview]);
 
   useEffect(() => {
-    const container = mountRef.current;
-    if (!container) return;
-
-    const isSoftwareGl = detectSoftwareGl();
-    const scene = new THREE.Scene();
-
-    const camera = new THREE.PerspectiveCamera(
-      36,
-      container.clientWidth / Math.max(1, container.clientHeight),
-      0.1,
-      100
-    );
-    camera.position.set(0, 0.16, 8.2);
-
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      alpha: true,
-      powerPreference: 'high-performance',
+    let dead = false;
+    let cleanup: (() => void) | undefined;
+    void whenStageRenderer().then((stageR) => {
+      if (dead || !stageR) return;
+      cleanup = initBook(stageR);
     });
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.75));
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setClearColor(0x000000, 0);
-    container.appendChild(renderer.domElement);
+    return () => {
+      dead = true;
+      cleanup?.();
+    };
+  }, []);
 
-    // Subtle procedural environment reflection for brass spine bands & cover sheen
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
+  function initBook(stageR: StageRenderer): () => void {
+    const renderer = stageR.renderer;
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
+    camera.position.set(0, 0.16, 8.2);
+    scene.environment = stageR.envTexture;
     scene.environmentIntensity = 0.55;
-    pmrem.dispose();
+    let viewW = 1;
+    let viewH = 1;
 
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = stageR.maxAnisotropy;
     const texLoader = new THREE.TextureLoader();
     const disposables: THREE.Texture[] = [];
 
-    const onContextLost = (e: Event) => {
-      e.preventDefault();
-    };
-    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
 
     // ===== HARSH APOLLO / INTERSTELLAR LIGHTING RIG (Matches lunar horizon sun direction!) =====
     const hemi = new THREE.HemisphereLight(0x8ba2c0, 0x101216, 0.42);
@@ -334,12 +302,6 @@ export function ThreeBookStage({
 
     const sunKey = new THREE.DirectionalLight(0xfff5e4, 2.85);
     sunKey.position.set(-7.5, 4.2, 5.4);
-    if (!isSoftwareGl) {
-      sunKey.castShadow = true;
-      sunKey.shadow.mapSize.set(1024, 1024);
-      sunKey.shadow.bias = -0.0005;
-      sunKey.shadow.normalBias = 0.02;
-    }
     scene.add(sunKey);
 
     // Restrained warm bounce echoing sunlit burnt-orange ORORA 7 hull from lower-left
@@ -644,9 +606,7 @@ export function ThreeBookStage({
     const motes = new THREE.Points(moteGeo, moteMat);
     scene.add(motes);
 
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
+    renderer.compile(scene, camera);
 
     let pointerX = 0;
     let pointerY = 0;
@@ -656,41 +616,14 @@ export function ThreeBookStage({
     };
     window.addEventListener('pointermove', onPointerMove, { passive: true });
 
-    const onResize = () => {
-      if (!container) return;
-      camera.aspect = container.clientWidth / Math.max(1, container.clientHeight);
+    const onResize = (w: number, h: number) => {
+      viewW = w;
+      viewH = h;
+      camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();
-      renderer.setSize(container.clientWidth, container.clientHeight);
-    };
-    window.addEventListener('resize', onResize);
-
-    let lastTime = performance.now();
-    let frameId = 0;
-    let lastRenderedVisible = true;
-    let disposed = false;
-
-    const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      const poll = () => {
-        if (disposed) return;
-        const st = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (st === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 6);
-        } else {
-          if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 65);
-        }
-      };
-      frameId = window.setTimeout(poll, 6);
     };
 
-    const tick = () => {
-      if (disposed) return;
-      const now = performance.now();
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-      lastTime = now;
+    const tick = (dt: number, now: number): boolean => {
       const phaseElapsed = (now - phaseStartRef.current) / 1000;
       const globalT = now / 1000;
       const cur = stageRef.current;
@@ -698,11 +631,13 @@ export function ThreeBookStage({
       motes.rotation.y = globalT * 0.015;
       motes.position.y = Math.sin(globalT * 0.18) * 0.12;
 
-      const isNarrow = container.clientWidth / Math.max(1, container.clientHeight) < 0.9;
+      const isNarrow = viewW / Math.max(1, viewH) < 0.9;
       const closedCamZ = isNarrow ? 9.8 : 7.8;
       const openCamZ = isNarrow ? 11.2 : 8.2;
 
-      if (cur === 'intro' || cur === 'reading' || cur === 'chapter_gate') {
+      if (cur === 'reading' && phaseElapsed < 1.0 && bookRoot.visible) {
+        // linger under the fading-in reader so the hand-off is a cross-dissolve, not a cut
+      } else if (cur === 'intro' || cur === 'reading' || cur === 'chapter_gate') {
         bookRoot.visible = false;
       } else if (cur === 'rise_spin') {
         bookRoot.visible = true;
@@ -749,7 +684,7 @@ export function ThreeBookStage({
 
         camera.position.x = THREE.MathUtils.damp(camera.position.x, 0, 3.4, dt);
         camera.position.y = THREE.MathUtils.damp(camera.position.y, 0.04, 3.4, dt);
-        camera.position.z = THREE.MathUtils.damp(camera.position.z, 2.38, 3.0, dt);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, isNarrow ? 8.6 : 6.3, 3.2, dt);
       } else if (cur === 'zoom_out') {
         bookRoot.visible = true;
         flipPivot.visible = false;
@@ -777,30 +712,14 @@ export function ThreeBookStage({
 
       _vec3.set(0, 0, 0);
       camera.lookAt(_vec3);
-      // Idle while the book is hidden (reading / intro): saves GPU for the lunar scene.
-      const wasVisible = lastRenderedVisible;
-      lastRenderedVisible = bookRoot.visible;
-      if (bookRoot.visible || wasVisible) {
-        renderer.render(scene, camera);
-      }
-
-      if (isSoftwareGl) {
-        afterDraw(tick);
-      } else {
-        frameId = requestAnimationFrame(tick);
-      }
+      return bookRoot.visible;
     };
 
-    tick();
+    const removeLayer = stageR.addLayer({ scene, camera, order: 10, exposure: 1.06, update: tick, resize: onResize });
 
     return () => {
-      disposed = true;
-      cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
+      removeLayer();
       window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('resize', onResize);
-      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
-      envTex.dispose();
       disposables.forEach((t) => t.dispose());
       moteGeo.dispose();
       moteMat.dispose();
@@ -808,20 +727,13 @@ export function ThreeBookStage({
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
           mesh.geometry.dispose();
-          if (Array.isArray(mesh.material)) {
-            mesh.material.forEach((m) => m.dispose());
-          } else {
-            mesh.material.dispose();
-          }
+          if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+          else mesh.material.dispose();
         }
       });
-      renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
-      }
       texturesRef.current = null;
     };
-  }, []);
+  }
 
   const isBookActive =
     stage === 'rise_spin' ||

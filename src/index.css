@@ -132,27 +132,22 @@
   0% {
     opacity: 0;
     transform: translate3d(0, 10px, 0) scale(2.05);
-    filter: blur(10px);
   }
   24% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1.04);
-    filter: blur(0px);
   }
   66% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(0.96);
-    filter: blur(0px);
   }
   86% {
     opacity: 0.68;
     transform: translate3d(0, -10px, 0) scale(0.9);
-    filter: blur(1px);
   }
   100% {
     opacity: 0;
     transform: translate3d(0, -24px, 0) scale(0.84);
-    filter: blur(10px);
   }
 }
 
@@ -195,16 +190,16 @@
 }
 
 .anim-title-zoom-out {
-  animation: titleZoomOutSequence 3.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: titleZoomOutSequence 4.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform, opacity;
 }
 
 .anim-kicker-fade {
-  animation: kickerFade 3.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: kickerFade 4.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .anim-subtitle-fade {
-  animation: subtitleFade 3.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: subtitleFade 4.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -269,9 +264,8 @@ button {
 
 /* Glass header with a hairline gradient border */
 .app-header {
-  background: linear-gradient(to bottom, rgba(2, 3, 6, 0.86), rgba(2, 3, 6, 0.62));
-  backdrop-filter: blur(14px) saturate(1.2);
-  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  /* solid glass look without backdrop-filter: re-blurring a live WebGL canvas every frame is costly */
+  background: linear-gradient(to bottom, rgba(4, 6, 10, 0.94), rgba(4, 6, 10, 0.8));
   box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.07), 0 10px 30px rgba(0, 0, 0, 0.35);
   padding-top: env(safe-area-inset-top);
   height: calc(4rem + env(safe-area-inset-top));
@@ -315,18 +309,12 @@ button {
 }
 
 .mobile-subnav {
-  background: rgba(5, 7, 11, 0.72);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(5, 7, 11, 0.88);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   margin-top: env(safe-area-inset-top);
   animation: fadeSlideDown 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.side-arrow {
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
 .side-arrow:not(:disabled):hover {
   box-shadow: 0 0 0 4px rgba(232, 93, 42, 0.12), 0 10px 30px rgba(0, 0, 0, 0.5);
 }
@@ -409,31 +397,6 @@ button {
   animation: meteorStreak 23s linear 15s infinite;
 }
 
-/* Subtle animated film grain over the whole frame (cheap: one tiny tiled SVG) */
-.film-grain {
-  opacity: 0.06;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  animation: grainShift 0.9s steps(4) infinite;
-}
-@keyframes grainShift {
-  0% {
-    transform: translate3d(0, 0, 0);
-  }
-  25% {
-    transform: translate3d(-8px, 5px, 0);
-  }
-  50% {
-    transform: translate3d(6px, -7px, 0);
-  }
-  75% {
-    transform: translate3d(-4px, -3px, 0);
-  }
-  100% {
-    transform: translate3d(0, 0, 0);
-  }
-}
-
 /* Forced phone layout on a computer: narrow the reading column like a phone screen */
 .vm-forced-mobile .reader-mobile-column {
   max-width: 480px;
@@ -441,7 +404,6 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .film-grain,
   .reader-enter,
   .toast-pop,
   .boot-title,

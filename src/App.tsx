@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import { lazy, Suspense } from 'react';
+import type { User } from 'firebase/auth';
 import { LogOut, Monitor, Smartphone, User as UserIcon } from 'lucide-react';
-import { AdminStudioView } from './components/AdminStudioView';
-import { BootLoader } from './components/BootLoader';
 import { ChapterGateModal } from './components/ChapterGateModal';
 import { CinematicIntro } from './components/CinematicIntro';
 import { CommunityDrawer } from './components/CommunityDrawer';
@@ -12,7 +11,8 @@ import { PdfReaderView } from './components/PdfReaderView';
 import { ThreeBookStage } from './components/ThreeBookStage';
 import { audioEngine } from './lib/audioEngine';
 import {
-  auth,
+  onAuthChange,
+  preloadBackendWhenIdle,
   deleteOwnReview,
   fetchAllChapterReviews,
   fetchOfficialNovelBytes,
@@ -23,8 +23,8 @@ import {
   signOutUser,
   submitChapterReviewAndUnlock,
   testConnection,
-  withTimeout,
-} from './lib/firebase';
+} from './lib/backend';
+import { withTimeout } from './lib/timeout';
 import {
   clearCachedOfficialPdf,
   loadCachedOfficialPdf,
@@ -33,13 +33,18 @@ import {
 import { DEFAULT_CHAPTERS, NOVEL_META } from './lib/novelContent';
 import {
   destroyPdfDocument,
+  fetchBuiltInPreviewPdf,
   loadPdfFromBytes,
   renderPdfPageDataUrl,
   type PdfDocumentHandle,
 } from './lib/pdfEngine';
-import { generateBuiltInPreviewPdf } from './lib/pdfGenerator';
 import type { ChapterDefinition, ChapterReview, PaperTint, StagePhase } from './lib/types';
 import { setViewMode, useViewMode } from './lib/viewMode';
+
+// Author studio is only for #/admin: keep it (and its Firebase imports) out of the main bundle.
+const AdminStudioView = lazy(() =>
+  import('./components/AdminStudioView').then((m) => ({ default: m.AdminStudioView }))
+);
 
 function KawkabApp() {
   // Route state: "/" (public readers) vs "#/admin" (private author studio)
@@ -58,10 +63,8 @@ function KawkabApp() {
   const timersRef = useRef<number[]>([]);
   const [introRun, setIntroRun] = useState(0);
 
-  // 3D scene boot (ship model download) gates the opening so the landing is never missed
-  const [sceneReady, setSceneReady] = useState(false);
-  const [bootProgress, setBootProgress] = useState(0);
-  const [bootDone, setBootDone] = useState(false);
+  // The book sequence waits for the ship to touch down (no loading screen at all)
+  const waitingForLandingRef = useRef(false);
   const { isDesktop, mode: viewMode } = useViewMode();
 
   // Auth & Firebase state
@@ -124,60 +127,65 @@ function KawkabApp() {
     timersRef.current.push(id);
   }, []);
 
+  /** Book rises & spins over the landed ship, opens, and zooms into the PDF. */
+  const runBookSequence = useCallback(() => {
+    if (!waitingForLandingRef.current) return;
+    waitingForLandingRef.current = false;
+    clearChoreographyTimers();
+    setStage('rise_spin');
+    schedule(() => {
+      setStage('opening');
+      audioEngine.playBookOpen();
+      schedule(() => {
+        setStage('zoom_in');
+        schedule(() => setStage('reading'), 1150);
+      }, 1750);
+    }, 3850);
+  }, [clearChoreographyTimers, schedule]);
+
   const runOpeningSequence = useCallback(() => {
     clearChoreographyTimers();
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (prefersReduced) {
+      waitingForLandingRef.current = false;
       setStage('reading');
       return;
     }
-
     setStage('intro');
     setIntroRun((n) => n + 1);
-    schedule(() => {
-      setStage('rise_spin');
-      schedule(() => {
-        setStage('opening');
-        audioEngine.playBookOpen();
-        schedule(() => {
-          setStage('zoom_in');
-          schedule(() => {
-            setStage('reading');
-          }, 1150);
-        }, 1750);
-      }, 3850);
-    }, 3200);
-  }, [clearChoreographyTimers, schedule]);
+    waitingForLandingRef.current = true;
+    // Safety net only (very slow network / model failure): never strand the reader.
+    schedule(() => runBookSequence(), 32000);
+  }, [clearChoreographyTimers, schedule, runBookSequence]);
 
-  // Safety net: never keep readers waiting on a slow network for the 3D ship
-  useEffect(() => {
-    const id = window.setTimeout(() => setSceneReady(true), 15000);
-    return () => window.clearTimeout(id);
-  }, []);
+  const skipToReading = useCallback(() => {
+    waitingForLandingRef.current = false;
+    clearChoreographyTimers();
+    setStage('reading');
+  }, [clearChoreographyTimers]);
 
-  // Initial mount: start the cinematic once the lunar scene + ship are ready
-  useEffect(() => {
-    void testConnection();
-  }, []);
-
+  // Start immediately: title + sky paint at once, the ship flies in as soon as it streams in.
   useEffect(() => {
     if (isAdminRoute) {
-      setBootDone(true);
       setStage('reading');
       return;
     }
-    if (!sceneReady || bootDone) return;
-    setBootDone(true);
     runOpeningSequence();
-  }, [isAdminRoute, sceneReady, bootDone, runOpeningSequence]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    preloadBackendWhenIdle(isAdminRoute ? 0 : 2500);
+    window.setTimeout(() => void testConnection().catch(() => {}), 6000);
+  }, [isAdminRoute]);
 
   useEffect(() => () => clearChoreographyTimers(), [clearChoreographyTimers]);
 
   // Auth listener
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+    const unsub = onAuthChange(async (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
       if (nextUser) {
@@ -260,7 +268,7 @@ function KawkabApp() {
           setIsCustomPdf(true);
           setCurrentPage(1);
         } else {
-          const builtInBytes = await generateBuiltInPreviewPdf();
+          const builtInBytes = await fetchBuiltInPreviewPdf();
           const docHandle = await loadPdfFromBytes(builtInBytes);
           if (cancelled) {
             await destroyPdfDocument(docHandle);
@@ -535,7 +543,7 @@ function KawkabApp() {
 
   const handleOfficialReverted = async () => {
     await clearCachedOfficialPdf();
-    const builtInBytes = await generateBuiltInPreviewPdf();
+    const builtInBytes = await fetchBuiltInPreviewPdf();
     const newDoc = await loadPdfFromBytes(builtInBytes);
     if (pdfDoc) void destroyPdfDocument(pdfDoc);
     setPdfDoc(newDoc);
@@ -560,16 +568,14 @@ function KawkabApp() {
         stage={stage}
         isAdminRoute={isAdminRoute}
         introRun={introRun}
-        onProgress={setBootProgress}
-        onReady={() => setSceneReady(true)}
+        onLanded={() => window.setTimeout(runBookSequence, 600)}
+        onUnavailable={() => runBookSequence()}
       />
-
-      {!isAdminRoute && !bootDone && <BootLoader progress={bootProgress} />}
 
       {/* Clean 3-Zone Top Bar — Public PDF Upload Tab Completely Removed! */}
       <header
         className={`app-header fixed top-0 inset-x-0 z-40 h-16 px-4 sm:px-8 flex items-center justify-between gap-4 sm:gap-8 transition-[opacity,transform] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          !isAdminRoute && (stage === 'intro' || !bootDone)
+          !isAdminRoute && stage === 'intro'
             ? 'opacity-0 -translate-y-3 pointer-events-none'
             : 'opacity-100 translate-y-0'
         }`}
@@ -590,8 +596,7 @@ function KawkabApp() {
             type="button"
             onClick={() => {
               if (isAdminRoute) window.location.hash = '';
-              clearChoreographyTimers();
-              setStage('reading');
+              skipToReading();
             }}
             className={`nav-link hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               !isAdminRoute && stage === 'reading' ? 'text-white is-active' : ''
@@ -682,6 +687,7 @@ function KawkabApp() {
 
       {/* Private Author-Only Route (#/admin) */}
       {isAdminRoute ? (
+        <Suspense fallback={null}>
         <AdminStudioView
           user={user}
           activeFileName={activeFileName}
@@ -698,6 +704,7 @@ function KawkabApp() {
           onReverted={handleOfficialReverted}
           onDeleteReview={handleDeleteReview}
         />
+        </Suspense>
       ) : (
         <>
           {/* Mobile quick links */}
@@ -728,12 +735,9 @@ function KawkabApp() {
           )}
 
           {/* Stage 1: Fixed Upright Metallic Arabic Title Zoom-Out */}
-          {stage === 'intro' && bootDone && (
+          {stage === 'intro' && (
             <CinematicIntro
-              onSkip={() => {
-                clearChoreographyTimers();
-                setStage('reading');
-              }}
+              onSkip={skipToReading}
             />
           )}
 
@@ -746,10 +750,7 @@ function KawkabApp() {
             nextLeftPreview={nextLeftPreview}
             flipLabelTitle={flipTargetChapter?.title}
             flipLabelOrder={flipTargetChapter?.order}
-            onSkipIntro={() => {
-              clearChoreographyTimers();
-              setStage('reading');
-            }}
+            onSkipIntro={skipToReading}
           />
 
           {/* Built-In Two-Page Spread PDF Reader */}
@@ -852,7 +853,7 @@ function KawkabApp() {
         <div
           key={toast}
           role="status"
-          className="toast-pop fixed top-20 left-1/2 z-[60] px-5 py-2 rounded-full bg-[#121722]/90 backdrop-blur-md border border-white/15 text-xs text-[#E8ECF2] shadow-[0_12px_32px_rgba(0,0,0,0.65)] pointer-events-none max-w-[92vw] truncate"
+          className="toast-pop fixed top-20 left-1/2 z-[60] px-5 py-2 rounded-full bg-[#121722]/95 border border-white/15 text-xs text-[#E8ECF2] shadow-[0_12px_32px_rgba(0,0,0,0.65)] pointer-events-none max-w-[92vw] truncate"
         >
           {toast}
         </div>
