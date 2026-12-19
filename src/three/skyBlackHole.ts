@@ -11,6 +11,8 @@ import * as THREE from 'three';
  */
 export interface SkyBlackHole {
   mesh: THREE.Mesh;
+  /** Render the sky into its half-resolution target (call once per frame before the main pass). */
+  prepass: (renderer: THREE.WebGLRenderer) => void;
   update: (time: number, parallaxX: number, parallaxY: number, readBlend: number) => void;
   resize: (wPx: number, hPx: number, cssW: number, cssH: number) => void;
   dispose: () => void;
@@ -228,8 +230,50 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
     `,
   });
 
+  // The sky shader runs on a half-resolution target (a quarter of the pixels), then a trivial
+  // pass scales it up behind the 3D scene. Stars, glow and the disk are soft, so it looks the same.
+  const RT_SCALE = 0.5;
+  const rt = new THREE.WebGLRenderTarget(2, 2, {
+    depthBuffer: false,
+    stencilBuffer: false,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    generateMipmaps: false,
+  });
   const geo = new THREE.PlaneGeometry(2, 2);
-  const mesh = new THREE.Mesh(geo, material);
+  const skyScene = new THREE.Scene();
+  const skyQuad = new THREE.Mesh(geo, material);
+  skyQuad.frustumCulled = false;
+  skyScene.add(skyQuad);
+  const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  material.blending = THREE.NoBlending;
+  material.transparent = false;
+
+  const blitMat = new THREE.ShaderMaterial({
+    uniforms: { uTex: { value: rt.texture }, uReady: uniforms.uReady },
+    depthTest: false,
+    depthWrite: false,
+    transparent: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.9999, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uTex;
+      uniform float uReady;
+      varying vec2 vUv;
+      void main() {
+        gl_FragColor = vec4(texture2D(uTex, vUv).rgb * uReady, uReady);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, blitMat);
   mesh.frustumCulled = false;
   mesh.renderOrder = -1000;
 
@@ -241,9 +285,19 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
 
   return {
     mesh,
-    resize: (wPx, hPx, cw, ch) => {
+    prepass: (renderer) => {
+      if (!uniforms.uReady.value) return;
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(rt);
+      renderer.render(skyScene, orthoCam);
+      renderer.setRenderTarget(prev);
+    },
+    resize: (wFull, hFull, cw, ch) => {
       cssW = cw;
       cssH = ch;
+      const wPx = Math.max(2, Math.round(wFull * RT_SCALE));
+      const hPx = Math.max(2, Math.round(hFull * RT_SCALE));
+      rt.setSize(wPx, hPx);
       dpr = wPx / Math.max(1, cw);
       uniforms.uRes.value.set(wPx, hPx);
       uniforms.uDpr.value = dpr;
@@ -280,6 +334,8 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
     dispose: () => {
       geo.dispose();
       material.dispose();
+      blitMat.dispose();
+      rt.dispose();
       tex.dispose();
     },
   };

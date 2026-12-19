@@ -27,7 +27,6 @@ import {
 } from './lib/backend';
 import { withTimeout } from './lib/timeout';
 import { fetchNovelPdf } from './lib/novelAsset';
-import { prefetchShipModel } from './lib/device';
 import {
   clearCachedOfficialPdf,
   loadCachedOfficialPdf,
@@ -268,62 +267,62 @@ function KawkabApp() {
     const bootPdf = async () => {
       setIsLoadingPdf(true);
       setPdfError(null);
+      // 1) The bundled novel: already downloading since page open — open it right away.
       try {
-        const officialConfig = await fetchOfficialNovelConfig();
-        if (officialConfig && officialConfig.isCustom && officialConfig.totalChunks > 0) {
-          const cached = await loadCachedOfficialPdf(officialConfig.versionId);
-          let bytes: Uint8Array;
-          if (cached) {
-            bytes = new Uint8Array(cached.bytes);
-          } else {
-            bytes = await fetchOfficialNovelBytes(officialConfig);
-            await saveCachedOfficialPdf({
-              versionId: officialConfig.versionId,
-              fileName: officialConfig.fileName,
-              totalPages: officialConfig.totalPages,
-              chapters: officialConfig.chapters,
-              bytes: bytes.slice().buffer,
-            });
-          }
-          const docHandle = await loadPdfFromBytes(bytes);
-          if (cancelled) {
-            await destroyPdfDocument(docHandle);
-            return;
-          }
-          loadedDoc = docHandle;
-          setPdfDoc(docHandle);
-          setPdfBytes(bytes);
-          setTotalPages(docHandle.numPages);
-          setChapters(
-            officialConfig.chapters.length ? officialConfig.chapters : DEFAULT_CHAPTERS
-          );
-          setActiveFileName(officialConfig.fileName);
-          setIsCustomPdf(true);
-          setCurrentPage(1);
-        } else {
-          // Let the ship download first so the landing starts as early as possible.
-          await Promise.race([prefetchShipModel().catch(() => {}), new Promise((r) => setTimeout(r, 2500))]);
-          const builtInBytes = await fetchNovelPdf();
-          const docHandle = await loadPdfFromBytes(builtInBytes);
-          if (cancelled) {
-            await destroyPdfDocument(docHandle);
-            return;
-          }
-          loadedDoc = docHandle;
-          setPdfDoc(docHandle);
-          setPdfBytes(builtInBytes);
-          setTotalPages(docHandle.numPages);
-          setChapters(DEFAULT_CHAPTERS);
-          setActiveFileName('kawkab-al-nisyan.pdf');
-          setIsCustomPdf(false);
-          setCurrentPage(1);
+        const builtInBytes = await fetchNovelPdf();
+        const docHandle = await loadPdfFromBytes(builtInBytes);
+        if (cancelled) {
+          await destroyPdfDocument(docHandle);
+          return;
         }
+        loadedDoc = docHandle;
+        setPdfDoc(docHandle);
+        setPdfBytes(builtInBytes);
+        setTotalPages(docHandle.numPages);
+        setChapters(DEFAULT_CHAPTERS);
+        setActiveFileName('kawkab-al-nisyan.pdf');
+        setIsCustomPdf(false);
       } catch {
-        if (!cancelled) {
-          setPdfError('تعذر تجهيز ملف PDF للعرض.');
-        }
+        if (!cancelled) setPdfError('تعذر تجهيز ملف PDF للعرض.');
       } finally {
         if (!cancelled) setIsLoadingPdf(false);
+      }
+
+      // 2) In the background: if the author published an official edition from #/admin, swap to it.
+      try {
+        const officialConfig = await fetchOfficialNovelConfig();
+        if (cancelled || !officialConfig || !officialConfig.isCustom || officialConfig.totalChunks <= 0) return;
+        const cached = await loadCachedOfficialPdf(officialConfig.versionId);
+        let bytes: Uint8Array;
+        if (cached) {
+          bytes = new Uint8Array(cached.bytes);
+        } else {
+          bytes = await fetchOfficialNovelBytes(officialConfig);
+          await saveCachedOfficialPdf({
+            versionId: officialConfig.versionId,
+            fileName: officialConfig.fileName,
+            totalPages: officialConfig.totalPages,
+            chapters: officialConfig.chapters,
+            bytes: bytes.slice().buffer,
+          });
+        }
+        const docHandle = await loadPdfFromBytes(bytes);
+        if (cancelled) {
+          await destroyPdfDocument(docHandle);
+          return;
+        }
+        const previous = loadedDoc;
+        loadedDoc = docHandle;
+        setPdfDoc(docHandle);
+        setPdfBytes(bytes);
+        setTotalPages(docHandle.numPages);
+        setChapters(officialConfig.chapters.length ? officialConfig.chapters : DEFAULT_CHAPTERS);
+        setActiveFileName(officialConfig.fileName);
+        setIsCustomPdf(true);
+        setCurrentPage(1);
+        if (previous) void destroyPdfDocument(previous);
+      } catch {
+        // no official edition / offline: keep the bundled novel
       }
     };
 
@@ -442,6 +441,7 @@ function KawkabApp() {
 
   const handleChangePage = useCallback(
     (targetPage: number) => {
+      if (!pdfDoc) return; // the novel is still opening: never move to pages we can't show
       const clamped = Math.max(1, Math.min(totalPages, targetPage));
       const targetChapter = chapters.find(
         (c) => clamped >= c.startPage && clamped <= c.endPage
@@ -454,7 +454,7 @@ function KawkabApp() {
       }
       setCurrentPage(clamped);
     },
-    [chapters, currentChapter, totalPages, unlockedChapterOrder, currentPage]
+    [chapters, currentChapter, totalPages, unlockedChapterOrder, currentPage, pdfDoc]
   );
 
   const handleToggleAudio = () => {

@@ -871,12 +871,41 @@ export function ThreeBookStage({
       stageR.boost(FLIP_DUR * 1000 + 200);
     };
 
+    /** Upload the neighbouring spreads' page textures in idle time so turns never hitch. */
+    const warmNeighbours = (st: SpreadState) => {
+      const doc = st.doc;
+      if (!doc) return;
+      const step = st.left ? 2 : 1;
+      const jobs: [number, boolean][] = [
+        [st.right + step, true],
+        [st.right + step, false],
+        [st.right + step + 1, false],
+        [st.right - step, false],
+        [st.right - step + 1, false],
+      ];
+      const ric =
+        (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void })
+          .requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 120));
+      let i = 0;
+      const next = () => {
+        const job = jobs[i++];
+        if (!job || getSpread().seq !== st.seq) return;
+        const [page, mirrored] = job;
+        if (page < 1 || page > doc.numPages) return ric(next, { timeout: 800 });
+        void getRenderedPage(doc, page, st.scale).then((c) => {
+          renderer.initTexture(pageTex(c, mirrored));
+          ric(next, { timeout: 800 });
+        });
+      };
+      ric(next, { timeout: 800 });
+    };
+
     const onSpread = () => {
       const st = getSpread();
       applyTint(st.tint);
       if (st.seq === spreadSeq) return;
       spreadSeq = st.seq;
-      void showSpread(st);
+      void showSpread(st).then(() => warmNeighbours(st));
     };
     const unsubSpread = subscribeSpread(onSpread);
     let lastStageSeen: StagePhase | null = null;

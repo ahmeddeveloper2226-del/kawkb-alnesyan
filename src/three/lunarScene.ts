@@ -36,10 +36,10 @@ export interface LunarSceneHandle {
 }
 
 // ---------- mission timeline (seconds after the ship model is ready) ----------
-const T_CRUISE_END = 2.0;
-const T_FLARE_END = 2.9;
-const T_TOUCHDOWN = 4.2;
-const T_SETTLED = T_TOUCHDOWN + 0.45;
+const T_CRUISE_END = 1.5;
+const T_FLARE_END = 2.25;
+const T_TOUCHDOWN = 3.3;
+const T_SETTLED = T_TOUCHDOWN + 0.4;
 const HOVER_ALT = 6.0;
 
 const LAND = new THREE.Vector3(LAND_XZ.x, 0, LAND_XZ.z);
@@ -787,6 +787,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     camera.position.copy(camPos);
     camera.lookAt(camLook);
     sky.update(time, smPx, smPy, readBlend);
+    sky.prepass(renderer);
     return true;
   };
 

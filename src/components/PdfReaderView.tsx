@@ -136,8 +136,18 @@ export function PdfReaderView({
         showDualSpread && leftPageNum ? getRenderedPage(pdfDoc, leftPageNum, q) : Promise.resolve(null),
       ]);
       if (cancelled) return;
-      paintPage(rightCanvas, r);
-      if (l && leftCanvasRef.current) paintPage(leftCanvasRef.current, l);
+      if (book3d) {
+        // Hidden layout guide only: size the boxes, skip copying pixels (the 3D book shows them).
+        rightCanvas.style.width = r.style.width;
+        rightCanvas.style.height = r.style.height;
+        if (l && leftCanvasRef.current) {
+          leftCanvasRef.current.style.width = l.style.width;
+          leftCanvasRef.current.style.height = l.style.height;
+        }
+      } else {
+        paintPage(rightCanvas, r);
+        if (l && leftCanvasRef.current) paintPage(leftCanvasRef.current, l);
+      }
       publishSpread({ doc: pdfDoc, scale: q, right: rightPageNum, left: showDualSpread ? leftPageNum : null });
       // Pre-render the next and previous spreads so turning pages is instant.
       const step = cols;
@@ -167,7 +177,7 @@ export function PdfReaderView({
       cancelled = true;
       window.clearTimeout(slow);
     };
-  }, [pdfDoc, rightPageNum, leftPageNum, showDualSpread, zoom, isDesktop, area.w, area.h]);
+  }, [pdfDoc, rightPageNum, leftPageNum, showDualSpread, zoom, isDesktop, area.w, area.h, book3d]);
 
   const triggerLocalPage = (targetPage: number, direction: 'next' | 'prev') => {
     setPageTurnAnim(direction);
@@ -235,6 +245,14 @@ export function PdfReaderView({
   const pageLabel = showDualSpread
     ? `الصفحات ${rightPageNum}–${leftPageNum} من ${totalPages}`
     : `صفحة ${rightPageNum} من ${totalPages}`;
+
+  // Footprint of the page(s) before the PDF is open (A5 pages: 0.705 width/height).
+  const placeholderSize = (() => {
+    const cols = isDesktop ? 2 : 1;
+    const pad = isDesktop ? 28 : 16;
+    const s = Math.max(0.3, Math.min((area.w - pad * 2) / (0.705 * cols), area.h - pad * 2));
+    return { width: Math.round(0.705 * cols * s), height: Math.round(s) };
+  })();
 
   // Everything fits in one screen: header above, dock below, the page(s) scale into the rest.
   const topPad = `calc(env(safe-area-inset-top) + ${isDesktop ? 76 : 104}px)`;
@@ -354,7 +372,12 @@ export function PdfReaderView({
             }}
           >
             {isLoadingPdf ? (
-              <div className="w-[min(420px,80vw)] max-h-full aspect-[1/1.41] flex flex-col items-center justify-center gap-3 p-8 text-[#5E5144]">
+              <div
+                // Same footprint the real pages will have, so the 3D book is framed correctly at once.
+                data-reader-pages
+                className="flex flex-col items-center justify-center gap-3 p-8 text-[#5E5144]"
+                style={placeholderSize}
+              >
                 <Sparkles className="w-7 h-7 text-[#E85D2A]" />
                 <p className="font-literary text-xl font-bold text-[#1F1B18]">
                   جارٍ تجهيز صفحات الرواية...

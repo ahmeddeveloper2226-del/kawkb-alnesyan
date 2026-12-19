@@ -8,6 +8,13 @@ export const PAPER_TONE = '#F1E2C1'; // warm cream-yellow of real book paper
 
 // pdf.js (~450 KB) is loaded on demand, not in the first download.
 let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
+/** Fetch pdf.js and its worker ahead of time so opening the novel is instant. */
+export function warmPdfjs(): void {
+  void loadPdfjs();
+  const init: RequestInit & { priority?: string } = { priority: 'low' };
+  void fetch(pdfWorkerUrl, init).catch(() => {});
+}
+
 function loadPdfjs() {
   if (!pdfjsPromise) {
     pdfjsPromise = import('pdfjs-dist').then((m) => {
