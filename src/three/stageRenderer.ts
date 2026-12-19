@@ -24,8 +24,10 @@ export interface StageRenderer {
   isPhone: boolean;
   maxAnisotropy: number;
   addLayer: (layer: StageLayer) => () => void;
-  /** Throttle to ~30 fps (used while reading on phones: the scene is nearly static). */
+  /** Throttle to ~30 fps (used while reading: the scene is nearly static). */
   setLowPower: (low: boolean) => void;
+  /** Temporarily render every frame (page flips, camera moves) even in low-power mode. */
+  boost: (ms: number) => void;
   size: () => { w: number; h: number };
 }
 
@@ -126,6 +128,7 @@ function create(): StageRenderer {
   };
 
   let lowPower = false;
+  let boostUntil = 0;
   let skip = false;
   let last = performance.now();
   const loop = (now: number) => {
@@ -134,7 +137,7 @@ function create(): StageRenderer {
       last = now;
       return;
     }
-    if (lowPower) {
+    if (lowPower && now > boostUntil) {
       skip = !skip;
       if (skip) return;
     }
@@ -172,7 +175,21 @@ function create(): StageRenderer {
       };
     },
     setLowPower: (low) => {
+      if (lowPower === low) return;
       lowPower = low;
+      // Reading = text on the 3D pages: render sharper (the scene idles at ~30 fps meanwhile).
+      const target = low
+        ? Math.min(window.devicePixelRatio || 1, isPhone ? 1.75 : 2)
+        : Math.min(window.devicePixelRatio || 1, maxDpr);
+      if (target !== pixelRatio) {
+        pixelRatio = target;
+        renderer.setPixelRatio(pixelRatio);
+        renderer.setSize(w, h, false);
+        layers.forEach((l) => l.resize?.(w, h));
+      }
+    },
+    boost: (ms) => {
+      boostUntil = Math.max(boostUntil, performance.now() + ms);
     },
     size: () => ({ w, h }),
   };

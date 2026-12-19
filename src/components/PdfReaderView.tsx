@@ -13,9 +13,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { getRenderedPage, paintPage, prerenderPages, type PdfDocumentHandle } from '../lib/pdfEngine';
+import { getRenderedPage, paintPage, PAPER_TONE, prerenderPages, type PdfDocumentHandle } from '../lib/pdfEngine';
 import type { ChapterDefinition, PaperTint } from '../lib/types';
 import { useViewMode } from '../lib/viewMode';
+import { publishSpread, publishTint, useBook3dActive } from '../lib/readerBridge';
 
 interface PdfReaderViewProps {
   pdfDoc: PdfDocumentHandle | null;
@@ -71,6 +72,8 @@ export function PdfReaderView({
   const [pageTurnAnim, setPageTurnAnim] = useState<'none' | 'next' | 'prev'>('none');
   const [endCardHidden, setEndCardHidden] = useState(false);
   const { isDesktop } = useViewMode();
+  // When WebGL is available the 3D book itself shows the pages; this component only lays them out.
+  const book3d = useBook3dActive();
   // Size of the area the page(s) must fit into — measured, so nothing ever needs page scrolling.
   const [area, setArea] = useState({ w: 0, h: 0 });
 
@@ -108,6 +111,10 @@ export function PdfReaderView({
   }, [currentChapter.id]);
 
   useEffect(() => {
+    publishTint(paperTint);
+  }, [paperTint]);
+
+  useEffect(() => {
     const rightCanvas = rightCanvasRef.current;
     if (!pdfDoc || !rightCanvas || area.w < 40 || area.h < 40) return;
 
@@ -131,6 +138,7 @@ export function PdfReaderView({
       if (cancelled) return;
       paintPage(rightCanvas, r);
       if (l && leftCanvasRef.current) paintPage(leftCanvasRef.current, l);
+      publishSpread({ doc: pdfDoc, scale: q, right: rightPageNum, left: showDualSpread ? leftPageNum : null });
       // Pre-render the next and previous spreads so turning pages is instant.
       const step = cols;
       prerenderPages(
@@ -300,13 +308,15 @@ export function PdfReaderView({
       >
         <div
           className={`relative rounded-lg p-2 sm:p-3 max-h-full max-w-full flex transition-colors duration-300 ${
-            paperTint === 'night'
+            book3d
+              ? '' // the 3D book provides covers, edges and shadow
+              : paperTint === 'night'
               ? 'bg-[#0E121B] border border-white/12 shadow-[0_36px_100px_rgba(0,0,0,0.9)]'
               : 'bg-[#1C1612] border border-[#C2B49F]/25 shadow-[0_36px_100px_rgba(0,0,0,0.88)]'
           }`}
         >
           {/* Decorative silk bookmark peeking beneath center gutter */}
-          {showDualSpread && (
+          {showDualSpread && !book3d && (
             <div
               aria-hidden="true"
               className="absolute -bottom-5 left-1/2 -translate-x-1/2 w-3.5 h-7 bg-gradient-to-b from-[#E85D2A] to-[#A63A14] rounded-b-[2px] shadow-md z-0"
@@ -314,6 +324,7 @@ export function PdfReaderView({
           )}
 
           {/* Outer stacked deckled edges (right & left) */}
+          {!book3d && (<>
           <div
             aria-hidden="true"
             className="hidden sm:block absolute top-3 bottom-3 -right-2 w-2 rounded-r-[2px] page-edges-right opacity-90"
@@ -322,14 +333,18 @@ export function PdfReaderView({
             aria-hidden="true"
             className="hidden sm:block absolute top-3 bottom-3 -left-2 w-2 rounded-l-[2px] page-edges-left opacity-90"
           />
+          </>)}
 
           <div
             className={`relative z-10 max-h-full max-w-full rounded-[4px] flex items-stretch justify-center ${zoom > 1.01 ? 'overflow-auto' : 'overflow-hidden'}`}
             style={{
-              backgroundColor:
-                paperTint === 'night' ? '#161A22' : paperTint === 'sepia' ? '#EFE4CE' : '#F5F0E6',
+              // 3D mode: this box only measures where the pages go; the 3D book draws them.
+              visibility: book3d && !(pdfError || renderErr) ? 'hidden' : 'visible',
+              backgroundColor: book3d
+                ? 'transparent'
+                : paperTint === 'night' ? '#161A22' : paperTint === 'sepia' ? '#E8D4AC' : PAPER_TONE,
               transform:
-                pageTurnAnim === 'next'
+                book3d ? 'none' : pageTurnAnim === 'next'
                   ? 'translateX(12px)'
                   : pageTurnAnim === 'prev'
                     ? 'translateX(-12px)'

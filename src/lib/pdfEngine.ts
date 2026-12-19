@@ -4,7 +4,7 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 export type PdfDocumentHandle = PDFDocumentProxy;
 
 /** Warm book-paper tone every page is printed on (reader + 3D book textures). */
-export const PAPER_TONE = '#F3ECDD';
+export const PAPER_TONE = '#F1E2C1'; // warm cream-yellow of real book paper
 
 // pdf.js (~450 KB) is loaded on demand, not in the first download.
 let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
