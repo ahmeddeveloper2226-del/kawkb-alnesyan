@@ -1,0 +1,305 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny everything unless explicitly matched and permitted.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Verified author account exclusively allowed to publish the official novel PDF and moderate comments
+    function isAuthor() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'ahmedmmohamed082@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidChapterId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 40 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidChapterReview(data) {
+      return data.keys().hasAll([
+          'chapterId',
+          'chapterOrder',
+          'chapterTitle',
+          'userId',
+          'displayName',
+          'rating',
+          'comment',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'chapterId',
+          'chapterOrder',
+          'chapterTitle',
+          'userId',
+          'displayName',
+          'photoURL',
+          'rating',
+          'comment',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidChapterId(data.chapterId)
+        && data.chapterOrder is int
+        && data.chapterOrder >= 1
+        && data.chapterOrder <= 50
+        && data.chapterTitle is string
+        && data.chapterTitle.size() >= 1
+        && data.chapterTitle.size() <= 120
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.rating is int
+        && data.rating >= 1
+        && data.rating <= 5
+        && data.comment is string
+        && data.comment.size() >= 5
+        && data.comment.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProgress(data) {
+      return data.keys().hasAll([
+          'userId',
+          'unlockedChapterOrder',
+          'lastPage',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'unlockedChapterOrder',
+          'lastUnlockedByChapterId',
+          'lastPage',
+          'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.unlockedChapterOrder is int
+        && data.unlockedChapterOrder >= 1
+        && data.unlockedChapterOrder <= 50
+        && (!('lastUnlockedByChapterId' in data) || isValidChapterId(data.lastUnlockedByChapterId))
+        && data.lastPage is int
+        && data.lastPage >= 1
+        && data.lastPage <= 2000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNovelConfig(data) {
+      return data.keys().hasAll([
+          'versionId',
+          'fileName',
+          'totalPages',
+          'totalChunks',
+          'totalBytes',
+          'isCustom',
+          'chapters',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'versionId',
+          'fileName',
+          'totalPages',
+          'totalChunks',
+          'totalBytes',
+          'isCustom',
+          'chapters',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && isValidId(data.versionId)
+        && data.fileName is string
+        && data.fileName.size() >= 1
+        && data.fileName.size() <= 160
+        && data.totalPages is int
+        && data.totalPages >= 1
+        && data.totalPages <= 2000
+        && data.totalChunks is int
+        && data.totalChunks >= 0
+        && data.totalChunks <= 40
+        && data.totalBytes is int
+        && data.totalBytes >= 0
+        && data.totalBytes <= 20000000
+        && data.isCustom is bool
+        && data.chapters is list
+        && data.chapters.size() >= 1
+        && data.chapters.size() <= 50
+        && data.chapters[0] is map
+        && data.updatedBy is string
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNovelChunk(data) {
+      return data.keys().hasAll([
+          'versionId',
+          'index',
+          'data',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'versionId',
+          'index',
+          'data',
+          'updatedAt'
+        ])
+        && isValidId(data.versionId)
+        && data.index is int
+        && data.index >= 0
+        && data.index < 40
+        && data.data is string
+        && data.data.size() >= 1
+        && data.data.size() <= 700000
+        && data.updatedAt is timestamp;
+    }
+
+    function hasReviewAfter(chapterId, uid) {
+      return existsAfter(/databases/$(database)/documents/chapterReviews/$(chapterId + '_' + uid));
+    }
+
+    // Public community reviews per chapter (no email/PII stored).
+    match /chapterReviews/{reviewId} {
+      allow get: if isValidId(reviewId)
+        && resource.data.rating is int
+        && resource.data.rating >= 1
+        && resource.data.rating <= 5;
+
+      allow list: if resource.data.chapterId is string
+        && resource.data.chapterId.size() <= 40
+        && resource.data.rating is int
+        && resource.data.rating >= 1
+        && resource.data.rating <= 5;
+
+      allow create: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidChapterReview(incoming())
+        && reviewId == (incoming().chapterId + '_' + request.auth.uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidChapterReview(incoming())
+        && (
+          existing().userId == request.auth.uid
+          && incoming().userId == existing().userId
+          && incoming().chapterId == existing().chapterId
+          && incoming().chapterOrder == existing().chapterOrder
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'rating',
+            'comment',
+            'displayName',
+            'photoURL',
+            'chapterTitle',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(reviewId)
+        && (existing().userId == request.auth.uid || isAuthor());
+    }
+
+    // Private per-reader progress and unlocked chapter level.
+    match /userProgress/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && userId == request.auth.uid;
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserProgress(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          incoming().unlockedChapterOrder == 1
+          || (
+            incoming().unlockedChapterOrder == 2
+            && ('lastUnlockedByChapterId' in incoming())
+            && hasReviewAfter(incoming().lastUnlockedByChapterId, request.auth.uid)
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserProgress(incoming())
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastPage', 'updatedAt'])
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'unlockedChapterOrder',
+              'lastUnlockedByChapterId',
+              'lastPage',
+              'updatedAt'
+            ])
+            && ('lastUnlockedByChapterId' in incoming())
+            && incoming().unlockedChapterOrder >= existing().unlockedChapterOrder
+            && incoming().unlockedChapterOrder <= existing().unlockedChapterOrder + 1
+            && hasReviewAfter(incoming().lastUnlockedByChapterId, request.auth.uid)
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Official novel metadata & chapter definitions (public read, verified author write ONLY).
+    match /novelConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'official';
+      allow list: if false;
+
+      allow create, update: if isAuthor()
+        && configId == 'official'
+        && isValidNovelConfig(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAuthor() && configId == 'official';
+    }
+
+    // Chunked binary PDF pages published strictly by the verified author.
+    match /novelChunks/{chunkId} {
+      allow get: if isValidId(chunkId) && resource.data.versionId is string;
+      allow list: if resource.data.versionId is string && resource.data.versionId.size() <= 64;
+
+      allow create, update: if isAuthor()
+        && isValidId(chunkId)
+        && isValidNovelChunk(incoming())
+        && chunkId == (incoming().versionId + '_' + string(incoming().index))
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAuthor() && isValidId(chunkId);
+    }
+  }
+}

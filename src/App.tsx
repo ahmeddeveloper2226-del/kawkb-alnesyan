@@ -1,0 +1,870 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { LogOut, Monitor, Smartphone, User as UserIcon } from 'lucide-react';
+import { AdminStudioView } from './components/AdminStudioView';
+import { BootLoader } from './components/BootLoader';
+import { ChapterGateModal } from './components/ChapterGateModal';
+import { CinematicIntro } from './components/CinematicIntro';
+import { CommunityDrawer } from './components/CommunityDrawer';
+import { CosmicStage } from './components/CosmicStage';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { PdfReaderView } from './components/PdfReaderView';
+import { ThreeBookStage } from './components/ThreeBookStage';
+import { audioEngine } from './lib/audioEngine';
+import {
+  auth,
+  deleteOwnReview,
+  fetchAllChapterReviews,
+  fetchOfficialNovelBytes,
+  fetchOfficialNovelConfig,
+  fetchUserProgress,
+  persistLastReadPage,
+  signInWithGoogle,
+  signOutUser,
+  submitChapterReviewAndUnlock,
+  testConnection,
+  withTimeout,
+} from './lib/firebase';
+import {
+  clearCachedOfficialPdf,
+  loadCachedOfficialPdf,
+  saveCachedOfficialPdf,
+} from './lib/localPdfStore';
+import { DEFAULT_CHAPTERS, NOVEL_META } from './lib/novelContent';
+import {
+  destroyPdfDocument,
+  loadPdfFromBytes,
+  renderPdfPageDataUrl,
+  type PdfDocumentHandle,
+} from './lib/pdfEngine';
+import { generateBuiltInPreviewPdf } from './lib/pdfGenerator';
+import type { ChapterDefinition, ChapterReview, PaperTint, StagePhase } from './lib/types';
+import { setViewMode, useViewMode } from './lib/viewMode';
+
+function KawkabApp() {
+  // Route state: "/" (public readers) vs "#/admin" (private author studio)
+  const [isAdminRoute, setIsAdminRoute] = useState(
+    () => typeof window !== 'undefined' && window.location.hash === '#/admin'
+  );
+
+  useEffect(() => {
+    const onHash = () => setIsAdminRoute(window.location.hash === '#/admin');
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  // Stage choreography state machine
+  const [stage, setStage] = useState<StagePhase>('intro');
+  const timersRef = useRef<number[]>([]);
+  const [introRun, setIntroRun] = useState(0);
+
+  // 3D scene boot (ship model download) gates the opening so the landing is never missed
+  const [sceneReady, setSceneReady] = useState(false);
+  const [bootProgress, setBootProgress] = useState(0);
+  const [bootDone, setBootDone] = useState(false);
+  const { isDesktop, mode: viewMode } = useViewMode();
+
+  // Auth & Firebase state
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [unlockedChapterOrder, setUnlockedChapterOrder] = useState(1);
+  const [hasExistingProgress, setHasExistingProgress] = useState(false);
+  const [reviews, setReviews] = useState<ChapterReview[]>([]);
+  const [loadingReviews, setLoadingReviews] = useState(true);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // PDF Engine state
+  const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const [pdfDoc, setPdfDoc] = useState<PdfDocumentHandle | null>(null);
+  const [isLoadingPdf, setIsLoadingPdf] = useState(true);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [isCustomPdf, setIsCustomPdf] = useState(false);
+  const [activeFileName, setActiveFileName] = useState('kawkab-al-nisyan-preview.pdf');
+  const [chapters, setChapters] = useState<ChapterDefinition[]>(DEFAULT_CHAPTERS);
+  const [totalPages, setTotalPages] = useState(NOVEL_META.totalPreviewPages);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Reader preferences
+  const [zoom, setZoom] = useState(1);
+  const [paperTint, setPaperTint] = useState<PaperTint>(() => {
+    const saved = localStorage.getItem('kawkab-tint');
+    return saved === 'sepia' || saved === 'night' || saved === 'paper' ? saved : 'paper';
+  });
+  const [audioEnabled, setAudioEnabled] = useState(false);
+
+  // 3D book page preview textures
+  const [currentRightPreview, setCurrentRightPreview] = useState<string | null>(null);
+  const [currentLeftPreview, setCurrentLeftPreview] = useState<string | null>(null);
+  const [nextRightPreview, setNextRightPreview] = useState<string | null>(null);
+  const [nextLeftPreview, setNextLeftPreview] = useState<string | null>(null);
+  const [flipTargetChapter, setFlipTargetChapter] = useState<ChapterDefinition | null>(null);
+
+  // Modals & Drawers
+  const [gateChapter, setGateChapter] = useState<ChapterDefinition | null>(null);
+  const [gateSubmitting, setGateSubmitting] = useState(false);
+  const [gateError, setGateError] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'chapters' | 'reviews'>('chapters');
+  const [reviewFilterId, setReviewFilterId] = useState<string | 'all'>('all');
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 3400);
+  }, []);
+
+  const clearChoreographyTimers = useCallback(() => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  }, []);
+
+  const schedule = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(fn, ms);
+    timersRef.current.push(id);
+  }, []);
+
+  const runOpeningSequence = useCallback(() => {
+    clearChoreographyTimers();
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      setStage('reading');
+      return;
+    }
+
+    setStage('intro');
+    setIntroRun((n) => n + 1);
+    schedule(() => {
+      setStage('rise_spin');
+      schedule(() => {
+        setStage('opening');
+        audioEngine.playBookOpen();
+        schedule(() => {
+          setStage('zoom_in');
+          schedule(() => {
+            setStage('reading');
+          }, 1150);
+        }, 1750);
+      }, 3850);
+    }, 3200);
+  }, [clearChoreographyTimers, schedule]);
+
+  // Safety net: never keep readers waiting on a slow network for the 3D ship
+  useEffect(() => {
+    const id = window.setTimeout(() => setSceneReady(true), 15000);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  // Initial mount: start the cinematic once the lunar scene + ship are ready
+  useEffect(() => {
+    void testConnection();
+  }, []);
+
+  useEffect(() => {
+    if (isAdminRoute) {
+      setBootDone(true);
+      setStage('reading');
+      return;
+    }
+    if (!sceneReady || bootDone) return;
+    setBootDone(true);
+    runOpeningSequence();
+  }, [isAdminRoute, sceneReady, bootDone, runOpeningSequence]);
+
+  useEffect(() => () => clearChoreographyTimers(), [clearChoreographyTimers]);
+
+  // Auth listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (nextUser) {
+        try {
+          const progress = await withTimeout(fetchUserProgress(nextUser.uid), 8000);
+          if (progress) {
+            setUnlockedChapterOrder(Math.max(1, progress.unlockedChapterOrder));
+            setHasExistingProgress(true);
+          } else {
+            setUnlockedChapterOrder(1);
+            setHasExistingProgress(false);
+          }
+        } catch {
+          // keep default state
+        }
+      } else {
+        setHasExistingProgress(false);
+        setUnlockedChapterOrder(1);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Load community reviews
+  const refreshReviews = useCallback(async () => {
+    setLoadingReviews(true);
+    try {
+      const list = await withTimeout(fetchAllChapterReviews(), 9000);
+      setReviews(list);
+    } catch {
+      // keep empty list gracefully
+    } finally {
+      setLoadingReviews(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+    void refreshReviews();
+  }, [authReady, refreshReviews]);
+
+  // Load official published PDF (from Firestore + IndexedDB cache) or fallback to built-in Arabic preview
+  useEffect(() => {
+    let cancelled = false;
+    let loadedDoc: PdfDocumentHandle | null = null;
+
+    const bootPdf = async () => {
+      setIsLoadingPdf(true);
+      setPdfError(null);
+      try {
+        const officialConfig = await fetchOfficialNovelConfig();
+        if (officialConfig && officialConfig.isCustom && officialConfig.totalChunks > 0) {
+          const cached = await loadCachedOfficialPdf(officialConfig.versionId);
+          let bytes: Uint8Array;
+          if (cached) {
+            bytes = new Uint8Array(cached.bytes);
+          } else {
+            bytes = await fetchOfficialNovelBytes(officialConfig);
+            await saveCachedOfficialPdf({
+              versionId: officialConfig.versionId,
+              fileName: officialConfig.fileName,
+              totalPages: officialConfig.totalPages,
+              chapters: officialConfig.chapters,
+              bytes: bytes.slice().buffer,
+            });
+          }
+          const docHandle = await loadPdfFromBytes(bytes);
+          if (cancelled) {
+            await destroyPdfDocument(docHandle);
+            return;
+          }
+          loadedDoc = docHandle;
+          setPdfDoc(docHandle);
+          setPdfBytes(bytes);
+          setTotalPages(docHandle.numPages);
+          setChapters(
+            officialConfig.chapters.length ? officialConfig.chapters : DEFAULT_CHAPTERS
+          );
+          setActiveFileName(officialConfig.fileName);
+          setIsCustomPdf(true);
+          setCurrentPage(1);
+        } else {
+          const builtInBytes = await generateBuiltInPreviewPdf();
+          const docHandle = await loadPdfFromBytes(builtInBytes);
+          if (cancelled) {
+            await destroyPdfDocument(docHandle);
+            return;
+          }
+          loadedDoc = docHandle;
+          setPdfDoc(docHandle);
+          setPdfBytes(builtInBytes);
+          setTotalPages(docHandle.numPages);
+          setChapters(DEFAULT_CHAPTERS);
+          setActiveFileName('kawkab-al-nisyan-preview.pdf');
+          setIsCustomPdf(false);
+          setCurrentPage(1);
+        }
+      } catch {
+        if (!cancelled) {
+          setPdfError('تعذر تجهيز ملف PDF للعرض.');
+        }
+      } finally {
+        if (!cancelled) setIsLoadingPdf(false);
+      }
+    };
+
+    void bootPdf();
+    return () => {
+      cancelled = true;
+      if (loadedDoc) void destroyPdfDocument(loadedDoc);
+    };
+  }, []);
+
+  // Capture crisp snapshots of opening spread for the real Three.js 3D book
+  useEffect(() => {
+    if (!pdfDoc) return;
+    let cancelled = false;
+    const captureInitial = async () => {
+      try {
+        const p1 = await renderPdfPageDataUrl(pdfDoc, 1, 0.9);
+        const p2 = pdfDoc.numPages >= 2 ? await renderPdfPageDataUrl(pdfDoc, 2, 0.9) : p1;
+        if (!cancelled) {
+          setCurrentRightPreview(p1);
+          setCurrentLeftPreview(p2);
+        }
+      } catch {
+        // placeholder textures remain visible
+      }
+    };
+    void captureInitial();
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfDoc]);
+
+  const currentChapter = useMemo(() => {
+    const match = chapters.find(
+      (c) => currentPage >= c.startPage && currentPage <= c.endPage
+    );
+    return match ?? chapters[0];
+  }, [chapters, currentPage]);
+
+  const nextChapter = useMemo(() => {
+    const idx = chapters.findIndex((c) => c.id === currentChapter.id);
+    return idx >= 0 && idx < chapters.length - 1 ? chapters[idx + 1] : null;
+  }, [chapters, currentChapter]);
+
+  const reviewCountForChapter = useMemo(
+    () => reviews.filter((r) => r.chapterId === currentChapter.id).length,
+    [reviews, currentChapter.id]
+  );
+
+  const pageSaveTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!user || stage !== 'reading' || isAdminRoute) return;
+    if (pageSaveTimerRef.current) window.clearTimeout(pageSaveTimerRef.current);
+    pageSaveTimerRef.current = window.setTimeout(() => {
+      void persistLastReadPage(user.uid, currentPage, hasExistingProgress)
+        .then(() => {
+          if (!hasExistingProgress) setHasExistingProgress(true);
+        })
+        .catch(() => {});
+    }, 1400);
+    return () => {
+      if (pageSaveTimerRef.current) window.clearTimeout(pageSaveTimerRef.current);
+    };
+  }, [user, currentPage, stage, hasExistingProgress, isAdminRoute]);
+
+  const performChapterFlipTransition = useCallback(
+    async (targetChapter: ChapterDefinition) => {
+      clearChoreographyTimers();
+      setFlipTargetChapter(targetChapter);
+
+      let inRight: string | null = null;
+      let inLeft: string | null = null;
+
+      if (pdfDoc) {
+        try {
+          const outRight = await renderPdfPageDataUrl(pdfDoc, currentPage, 0.85);
+          const outLeft = await renderPdfPageDataUrl(
+            pdfDoc,
+            Math.min(pdfDoc.numPages, currentPage + 1),
+            0.85
+          );
+          inRight = await renderPdfPageDataUrl(pdfDoc, targetChapter.startPage, 0.85);
+          inLeft = await renderPdfPageDataUrl(
+            pdfDoc,
+            Math.min(pdfDoc.numPages, targetChapter.startPage + 1),
+            0.85
+          );
+          setCurrentRightPreview(outRight);
+          setCurrentLeftPreview(outLeft);
+          setNextRightPreview(inRight);
+          setNextLeftPreview(inLeft);
+        } catch {
+          // fallback to current preview texture
+        }
+      }
+
+      setStage('zoom_out');
+      schedule(() => {
+        setStage('flipping');
+        audioEngine.playPageFlip('next');
+        schedule(() => {
+          setCurrentPage(targetChapter.startPage);
+          if (inRight) setCurrentRightPreview(inRight);
+          if (inLeft) setCurrentLeftPreview(inLeft);
+          setStage('zoom_in');
+          schedule(() => {
+            setStage('reading');
+            setFlipTargetChapter(null);
+          }, 1150);
+        }, 1360);
+      }, 920);
+    },
+    [clearChoreographyTimers, pdfDoc, currentPage, schedule]
+  );
+
+  const handleChangePage = useCallback(
+    (targetPage: number) => {
+      const clamped = Math.max(1, Math.min(totalPages, targetPage));
+      const targetChapter = chapters.find(
+        (c) => clamped >= c.startPage && clamped <= c.endPage
+      );
+      if (targetChapter && targetChapter.order > unlockedChapterOrder) {
+        setGateChapter(currentChapter);
+        setGateError(null);
+        setStage('chapter_gate');
+        return;
+      }
+      audioEngine.playPageFlip(clamped >= currentPage ? 'next' : 'prev');
+      setCurrentPage(clamped);
+    },
+    [chapters, currentChapter, totalPages, unlockedChapterOrder, currentPage]
+  );
+
+  const handleToggleAudio = () => {
+    const next = audioEngine.toggle();
+    setAudioEnabled(next);
+    showToast(next ? 'تم تشغيل موسيقى الفضاء وصوت تقليب الصفحات.' : 'تم كتم الصوت.');
+  };
+
+  const handleChangeTint = (tint: PaperTint) => {
+    setPaperTint(tint);
+    localStorage.setItem('kawkab-tint', tint);
+  };
+
+  const handleDownloadPdf = () => {
+    if (!pdfBytes) return;
+    const blob = new Blob([pdfBytes.slice().buffer], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = activeFileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('بدأ تحميل نسخة PDF.');
+  };
+
+  const handleSignIn = async () => {
+    const signedIn = await signInWithGoogle();
+    if (signedIn) showToast(`مرحبًا بك، ${signedIn.displayName || 'قارئ كوكب النسيان'}`);
+  };
+
+  const handleSignOut = async () => {
+    await signOutUser();
+    showToast('تم تسجيل الخروج.');
+  };
+
+  const handleSubmitGateReview = async (rating: number, comment: string) => {
+    if (!user || !gateChapter) return;
+    setGateSubmitting(true);
+    setGateError(null);
+
+    const idx = chapters.findIndex((c) => c.id === gateChapter.id);
+    const upcoming = idx >= 0 && idx < chapters.length - 1 ? chapters[idx + 1] : null;
+    const nextUnlock = upcoming
+      ? Math.max(unlockedChapterOrder, upcoming.order)
+      : unlockedChapterOrder;
+    const nextStartPage = upcoming ? upcoming.startPage : currentPage;
+
+    try {
+      const savedReview = await submitChapterReviewAndUnlock(user, {
+        chapterId: gateChapter.id,
+        chapterOrder: gateChapter.order,
+        chapterTitle: gateChapter.title,
+        rating,
+        comment,
+        nextUnlockedOrder: nextUnlock,
+        nextStartPage,
+        currentUnlockedOrder: unlockedChapterOrder,
+        hasExistingProgress,
+      });
+
+      setHasExistingProgress(true);
+      setUnlockedChapterOrder(nextUnlock);
+      setReviews((prev) => {
+        const filtered = prev.filter((r) => r.id !== savedReview.id);
+        return [savedReview, ...filtered];
+      });
+      setGateChapter(null);
+      audioEngine.playUnlockChime();
+
+      if (upcoming) {
+        showToast(`تم فتح الفصل ${upcoming.order}: ${upcoming.title}`);
+        void performChapterFlipTransition(upcoming);
+      } else {
+        setStage('reading');
+        showToast('شكرًا لمشاركتك تقييمك الختامي لرواية كوكب النسيان.');
+      }
+    } catch {
+      setGateError('تعذر حفظ تعليقك في السحابة. تأكد من الاتصال وحاول مرة أخرى.');
+    } finally {
+      setGateSubmitting(false);
+    }
+  };
+
+  const handleDeleteReview = async (reviewId: string) => {
+    try {
+      await deleteOwnReview(reviewId);
+      setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+      showToast('تم حذف التعليق.');
+    } catch {
+      showToast('تعذر حذف التعليق حاليًا.');
+    }
+  };
+
+  const handleOfficialPublished = async (
+    bytes: Uint8Array,
+    fileName: string,
+    count: number,
+    nextChapters: ChapterDefinition[],
+    versionId: string
+  ) => {
+    const newDoc = await loadPdfFromBytes(bytes);
+    if (pdfDoc) void destroyPdfDocument(pdfDoc);
+    await saveCachedOfficialPdf({
+      versionId,
+      fileName,
+      totalPages: count,
+      chapters: nextChapters,
+      bytes: bytes.slice().buffer,
+    });
+    setPdfDoc(newDoc);
+    setPdfBytes(bytes);
+    setTotalPages(count);
+    setChapters(nextChapters);
+    setActiveFileName(fileName);
+    setIsCustomPdf(true);
+    setCurrentPage(1);
+    showToast(`تم نشر النسخة الرسمية «${fileName}».`);
+  };
+
+  const handleOfficialReverted = async () => {
+    await clearCachedOfficialPdf();
+    const builtInBytes = await generateBuiltInPreviewPdf();
+    const newDoc = await loadPdfFromBytes(builtInBytes);
+    if (pdfDoc) void destroyPdfDocument(pdfDoc);
+    setPdfDoc(newDoc);
+    setPdfBytes(builtInBytes);
+    setTotalPages(newDoc.numPages);
+    setChapters(DEFAULT_CHAPTERS);
+    setActiveFileName('kawkab-al-nisyan-preview.pdf');
+    setIsCustomPdf(false);
+    setCurrentPage(1);
+    showToast('تمت استعادة نسخة المعاينة المدمجة.');
+  };
+
+  const existingGateReview =
+    gateChapter && user
+      ? reviews.find((r) => r.chapterId === gateChapter.id && r.userId === user.uid)
+      : undefined;
+
+  return (
+    <div dir="rtl" className="relative min-h-screen bg-[#020306] text-[#E8ECF2] overflow-x-hidden">
+      {/* Film-Grade Photorealistic Vacuum Space, Distant Planet & Landed ORORA 7 Stage */}
+      <CosmicStage
+        stage={stage}
+        isAdminRoute={isAdminRoute}
+        introRun={introRun}
+        onProgress={setBootProgress}
+        onReady={() => setSceneReady(true)}
+      />
+
+      {!isAdminRoute && !bootDone && <BootLoader progress={bootProgress} />}
+
+      {/* Clean 3-Zone Top Bar — Public PDF Upload Tab Completely Removed! */}
+      <header
+        className={`app-header fixed top-0 inset-x-0 z-40 h-16 px-4 sm:px-8 flex items-center justify-between gap-4 sm:gap-8 transition-[opacity,transform] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          !isAdminRoute && (stage === 'intro' || !bootDone)
+            ? 'opacity-0 -translate-y-3 pointer-events-none'
+            : 'opacity-100 translate-y-0'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            if (isAdminRoute) window.location.hash = '';
+            runOpeningSequence();
+          }}
+          className="brand-title font-literary text-xl sm:text-2xl font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          {NOVEL_META.title}
+        </button>
+
+        <nav className={`${isDesktop ? 'flex' : 'hidden'} items-center gap-8 text-xs font-medium text-[#C6D0E0]`}>
+          <button
+            type="button"
+            onClick={() => {
+              if (isAdminRoute) window.location.hash = '';
+              clearChoreographyTimers();
+              setStage('reading');
+            }}
+            className={`nav-link hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              !isAdminRoute && stage === 'reading' ? 'text-white is-active' : ''
+            }`}
+          >
+            القراءة
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerTab('chapters');
+              setDrawerOpen(true);
+            }}
+            className="nav-link hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            الفصول
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerTab('reviews');
+              setReviewFilterId('all');
+              setDrawerOpen(true);
+            }}
+            className="nav-link hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            آراء القراء
+          </button>
+        </nav>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div
+            role="group"
+            aria-label="طريقة العرض"
+            className="view-switch flex items-center p-0.5 rounded-lg bg-white/[0.06] border border-white/10"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode(isDesktop && viewMode !== 'auto' ? 'auto' : 'desktop')}
+              aria-pressed={isDesktop}
+              title={viewMode === 'desktop' ? 'عرض الكمبيوتر (مثبّت) — اضغط للعودة للتلقائي' : 'عرض الكمبيوتر'}
+              className={`relative p-1.5 rounded-md transition-colors cursor-pointer ${
+                isDesktop ? 'bg-white/14 text-white' : 'text-[#94A0B4] hover:text-white'
+              }`}
+            >
+              <Monitor className="w-3.5 h-3.5" />
+              {viewMode === 'desktop' && <span className="absolute top-0.5 left-0.5 w-1 h-1 rounded-full bg-[#E85D2A]" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode(!isDesktop && viewMode !== 'auto' ? 'auto' : 'mobile')}
+              aria-pressed={!isDesktop}
+              title={viewMode === 'mobile' ? 'عرض الهاتف (مثبّت) — اضغط للعودة للتلقائي' : 'عرض الهاتف'}
+              className={`relative p-1.5 rounded-md transition-colors cursor-pointer ${
+                !isDesktop ? 'bg-white/14 text-white' : 'text-[#94A0B4] hover:text-white'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              {viewMode === 'mobile' && <span className="absolute top-0.5 left-0.5 w-1 h-1 rounded-full bg-[#E85D2A]" />}
+            </button>
+          </div>
+          {user ? (
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              title="تسجيل الخروج"
+              className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 border border-white/12 text-xs text-[#E8ECF2] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <UserIcon className="w-3.5 h-3.5 text-[#E85D2A]" />
+              <span className="max-w-[110px] truncate">
+                {user.displayName?.split(' ')[0] || 'قارئ'}
+              </span>
+              <LogOut className="w-3.5 h-3.5 text-[#94A0B4]" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                void handleSignIn().catch(() => showToast('تعذر تسجيل الدخول حاليًا.'))
+              }
+              className="btn-primary px-3.5 sm:px-4 py-2 rounded-lg text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              تسجيل الدخول
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Private Author-Only Route (#/admin) */}
+      {isAdminRoute ? (
+        <AdminStudioView
+          user={user}
+          activeFileName={activeFileName}
+          activeTotalPages={totalPages}
+          isCustomActive={isCustomPdf}
+          activeChapters={chapters}
+          reviews={reviews}
+          onSignIn={handleSignIn}
+          onBackToReader={() => {
+            window.location.hash = '';
+            setStage('reading');
+          }}
+          onPublished={handleOfficialPublished}
+          onReverted={handleOfficialReverted}
+          onDeleteReview={handleDeleteReview}
+        />
+      ) : (
+        <>
+          {/* Mobile quick links */}
+          {stage === 'reading' && !isDesktop && (
+            <div className="mobile-subnav fixed top-16 inset-x-0 z-30 flex items-center justify-center gap-7 py-2 text-[11px] text-[#C6D0E0]">
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerTab('chapters');
+                  setDrawerOpen(true);
+                }}
+                className="whitespace-nowrap cursor-pointer"
+              >
+                الفصول
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerTab('reviews');
+                  setReviewFilterId('all');
+                  setDrawerOpen(true);
+                }}
+                className="whitespace-nowrap cursor-pointer"
+              >
+                آراء القراء
+              </button>
+            </div>
+          )}
+
+          {/* Stage 1: Fixed Upright Metallic Arabic Title Zoom-Out */}
+          {stage === 'intro' && bootDone && (
+            <CinematicIntro
+              onSkip={() => {
+                clearChoreographyTimers();
+                setStage('reading');
+              }}
+            />
+          )}
+
+          {/* Real Three.js PBR 3D Hardcover Book Stage */}
+          <ThreeBookStage
+            stage={stage}
+            currentRightPreview={currentRightPreview}
+            currentLeftPreview={currentLeftPreview}
+            nextRightPreview={nextRightPreview}
+            nextLeftPreview={nextLeftPreview}
+            flipLabelTitle={flipTargetChapter?.title}
+            flipLabelOrder={flipTargetChapter?.order}
+            onSkipIntro={() => {
+              clearChoreographyTimers();
+              setStage('reading');
+            }}
+          />
+
+          {/* Built-In Two-Page Spread PDF Reader */}
+          {(stage === 'reading' || stage === 'chapter_gate') && (
+            <main
+              className={
+                stage === 'reading'
+                  ? `reader-enter relative z-20 ${isDesktop ? 'pt-0' : 'pt-6'}`
+                  : 'relative z-20 opacity-40 pointer-events-none transition-opacity duration-500'
+              }
+            >
+              <PdfReaderView
+                pdfDoc={pdfDoc}
+                isLoadingPdf={isLoadingPdf}
+                pdfError={pdfError}
+                currentPage={currentPage}
+                totalPages={totalPages}
+                currentChapter={currentChapter}
+                nextChapter={nextChapter}
+                unlockedChapterOrder={unlockedChapterOrder}
+                zoom={zoom}
+                paperTint={paperTint}
+                audioEnabled={audioEnabled}
+                reviewCountForChapter={reviewCountForChapter}
+                onChangePage={handleChangePage}
+                onTriggerChapterGate={(ch) => {
+                  setGateChapter(ch);
+                  setGateError(null);
+                  setStage('chapter_gate');
+                }}
+                onChangeZoom={setZoom}
+                onChangeTint={handleChangeTint}
+                onToggleAudio={handleToggleAudio}
+                onDownloadPdf={handleDownloadPdf}
+                onReplayIntro={runOpeningSequence}
+                onOpenCommunity={(chapterId) => {
+                  setReviewFilterId(chapterId);
+                  setDrawerTab('reviews');
+                  setDrawerOpen(true);
+                }}
+                onNextChapterFlip={(target) => void performChapterFlipTransition(target)}
+              />
+            </main>
+          )}
+        </>
+      )}
+
+      {/* Chapter-End Comment & Rating Gate */}
+      {gateChapter && stage === 'chapter_gate' && !isAdminRoute && (
+        <ChapterGateModal
+          chapter={gateChapter}
+          nextChapter={
+            chapters.find((c) => c.order === gateChapter.order + 1) ?? null
+          }
+          user={user}
+          existingRating={existingGateReview?.rating}
+          existingComment={existingGateReview?.comment}
+          isSubmitting={gateSubmitting}
+          errorMessage={gateError}
+          onClose={() => {
+            setGateChapter(null);
+            setStage('reading');
+          }}
+          onSignIn={handleSignIn}
+          onSubmit={handleSubmitGateReview}
+        />
+      )}
+
+      {/* Chapters & Community Reflections Drawer */}
+      <CommunityDrawer
+        isOpen={drawerOpen}
+        initialTab={drawerTab}
+        selectedChapterId={reviewFilterId}
+        chapters={chapters}
+        currentChapterId={currentChapter.id}
+        unlockedChapterOrder={unlockedChapterOrder}
+        reviews={reviews}
+        loadingReviews={loadingReviews}
+        currentUserId={user?.uid}
+        onClose={() => setDrawerOpen(false)}
+        onSelectChapter={(ch) => {
+          if (isAdminRoute) window.location.hash = '';
+          if (ch.id === currentChapter.id) {
+            setStage('reading');
+          } else {
+            void performChapterFlipTransition(ch);
+          }
+        }}
+        onFilterChapterChange={setReviewFilterId}
+        onDeleteReview={handleDeleteReview}
+        onOpenGateForLocked={(prevCh) => {
+          if (isAdminRoute) window.location.hash = '';
+          setGateChapter(prevCh);
+          setGateError(null);
+          setStage('chapter_gate');
+        }}
+      />
+
+      {toast && (
+        <div
+          key={toast}
+          role="status"
+          className="toast-pop fixed top-20 left-1/2 z-[60] px-5 py-2 rounded-full bg-[#121722]/90 backdrop-blur-md border border-white/15 text-xs text-[#E8ECF2] shadow-[0_12px_32px_rgba(0,0,0,0.65)] pointer-events-none max-w-[92vw] truncate"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <KawkabApp />
+    </ErrorBoundary>
+  );
+}

@@ -1,0 +1,121 @@
+{
+  "entities": {
+    "ChapterReview": {
+      "title": "ChapterReview",
+      "description": "Public reader reflection and star rating submitted after finishing a chapter. Contains no email or private PII.",
+      "type": "object",
+      "properties": {
+        "chapterId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chapterOrder": { "type": "integer" },
+        "chapterTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "chapterId",
+        "chapterOrder",
+        "chapterTitle",
+        "userId",
+        "displayName",
+        "rating",
+        "comment",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProgress": {
+      "title": "UserProgress",
+      "description": "Private reading progression document owned strictly by the authenticated reader.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unlockedChapterOrder": { "type": "integer" },
+        "lastUnlockedByChapterId": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastPage": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "unlockedChapterOrder", "lastPage", "updatedAt"]
+    },
+    "NovelConfig": {
+      "title": "NovelConfig",
+      "description": "Official published PDF metadata and chapter definitions managed exclusively by the verified author.",
+      "type": "object",
+      "properties": {
+        "versionId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "totalPages": { "type": "integer" },
+        "totalChunks": { "type": "integer" },
+        "totalBytes": { "type": "integer" },
+        "isCustom": { "type": "boolean" },
+        "chapters": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "versionId",
+        "fileName",
+        "totalPages",
+        "totalChunks",
+        "totalBytes",
+        "isCustom",
+        "chapters",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "NovelChunk": {
+      "title": "NovelChunk",
+      "description": "Base64-encoded binary chunk of the author-published PDF novel.",
+      "type": "object",
+      "properties": {
+        "versionId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "index": { "type": "integer" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 700000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["versionId", "index", "data", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/chapterReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ChapterReview" },
+      "description": "Publicly readable community reviews and star ratings per chapter."
+    },
+    "/userProgress/{userId}": {
+      "schema": { "$ref": "#/entities/UserProgress" },
+      "description": "Strictly private reading progress and unlock level for each reader."
+    },
+    "/novelConfig/{configId}": {
+      "schema": { "$ref": "#/entities/NovelConfig" },
+      "description": "Author-published official PDF metadata and chapter map (public read, author-only write)."
+    },
+    "/novelChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/NovelChunk" },
+      "description": "Binary PDF chunks uploaded strictly by the verified author."
+    }
+  }
+}
