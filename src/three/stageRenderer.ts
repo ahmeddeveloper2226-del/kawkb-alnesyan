@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { isPhoneLike } from '../lib/device';
 
 /**
  * ONE WebGL context for the whole site (moon + ship + sky + black hole + 3D book).
@@ -32,10 +33,6 @@ let instance: StageRenderer | null = null;
 let failed = false;
 const waiters: ((r: StageRenderer | null) => void)[] = [];
 
-function detectPhone(): boolean {
-  const coarse = window.matchMedia?.('(pointer: coarse)').matches;
-  return coarse || Math.min(screen.width, screen.height) < 820;
-}
 
 export function getStageRenderer(): StageRenderer | null {
   if (instance || failed) return instance;
@@ -54,12 +51,12 @@ export function whenStageRenderer(): Promise<StageRenderer | null> {
 }
 
 function create(): StageRenderer {
-  const isPhone = detectPhone();
+  const isPhone = isPhoneLike();
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: !isPhone || (window.devicePixelRatio || 1) < 2,
+    antialias: !isPhone,
     alpha: true,
     powerPreference: 'high-performance',
     stencil: false,
@@ -72,7 +69,8 @@ function create(): StageRenderer {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = true;
 
-  const maxDpr = isPhone ? 1.3 : 1.6;
+  // Resolution caps tuned for smoothness over sharpness (the scene is soft & cinematic anyway).
+  const maxDpr = isPhone ? 1.15 : 1.25;
   let pixelRatio = Math.min(window.devicePixelRatio || 1, maxDpr);
   renderer.setPixelRatio(pixelRatio);
 
@@ -113,11 +111,11 @@ function create(): StageRenderer {
     const avg = acc / count;
     acc = 0;
     count = 0;
-    const minDpr = isPhone ? 0.8 : 1;
+    const minDpr = isPhone ? 0.7 : 0.8;
     const before = pixelRatio;
-    if (avg > 21 && pixelRatio > minDpr) {
+    if (avg > 18.5 && pixelRatio > minDpr) {
       pixelRatio = Math.max(minDpr, pixelRatio - 0.15);
-    } else if (avg < 12 && pixelRatio < Math.min(window.devicePixelRatio || 1, maxDpr)) {
+    } else if (avg < 10 && pixelRatio < Math.min(window.devicePixelRatio || 1, maxDpr)) {
       pixelRatio = Math.min(maxDpr, pixelRatio + 0.1);
     }
     if (pixelRatio !== before) {

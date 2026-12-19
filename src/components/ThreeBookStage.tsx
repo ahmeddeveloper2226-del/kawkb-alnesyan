@@ -292,6 +292,12 @@ export function ThreeBookStage({
     let viewH = 1;
 
     const maxAniso = stageR.maxAnisotropy;
+    // Clearcoat is a second specular lobe: worth it on desktop, skipped on phones.
+    const coverMaterial = (p: THREE.MeshPhysicalMaterialParameters): THREE.MeshStandardMaterial => {
+      if (!stageR.isPhone) return new THREE.MeshPhysicalMaterial(p);
+      const { clearcoat: _c, clearcoatRoughness: _r, ...rest } = p;
+      return new THREE.MeshStandardMaterial(rest as THREE.MeshStandardMaterialParameters);
+    };
     const texLoader = new THREE.TextureLoader();
     const disposables: THREE.Texture[] = [];
 
@@ -399,14 +405,14 @@ export function ThreeBookStage({
     spineTex.anisotropy = maxAniso;
     disposables.push(spineTex);
 
-    const frontCoverMat = new THREE.MeshPhysicalMaterial({
+    const frontCoverMat = coverMaterial({
       map: frontCoverTex,
       roughness: 0.42,
       metalness: 0.04,
       clearcoat: 0.55,
       clearcoatRoughness: 0.28,
     });
-    const backCoverMat = new THREE.MeshPhysicalMaterial({
+    const backCoverMat = coverMaterial({
       map: backCoverTex,
       roughness: 0.42,
       metalness: 0.04,
@@ -475,7 +481,7 @@ export function ThreeBookStage({
       0,
       Math.PI
     );
-    const spineMat = new THREE.MeshPhysicalMaterial({
+    const spineMat = coverMaterial({
       map: spineTex,
       roughness: 0.46,
       metalness: 0.16,
@@ -586,7 +592,7 @@ export function ThreeBookStage({
     const dotTex = createPinpointTexture();
     disposables.push(dotTex);
 
-    const moteCount = 90;
+    const moteCount = stageR.isPhone ? 40 : 90;
     const motePositions = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i++) {
       motePositions[i * 3] = (Math.random() - 0.5) * 14;
@@ -642,7 +648,7 @@ export function ThreeBookStage({
       } else if (cur === 'rise_spin') {
         bookRoot.visible = true;
         flipPivot.visible = false;
-        const t = THREE.MathUtils.clamp(phaseElapsed / 3.65, 0, 1);
+        const t = THREE.MathUtils.clamp(phaseElapsed / 2.75, 0, 1);
         const easeOut = 1 - Math.pow(1 - t, 3.6);
 
         const targetY = THREE.MathUtils.lerp(-5.3, 0.08, easeOut) + Math.sin(globalT * 1.25) * 0.045;
@@ -661,7 +667,7 @@ export function ThreeBookStage({
       } else if (cur === 'opening') {
         bookRoot.visible = true;
         flipPivot.visible = false;
-        const ease = smootherstep(phaseElapsed / 1.55);
+        const ease = smootherstep(phaseElapsed / 1.3);
 
         frontPivot.rotation.y = ease * Math.PI * 0.96;
         bookRoot.position.x = THREE.MathUtils.lerp(0, -BOOK_W / 2, ease);

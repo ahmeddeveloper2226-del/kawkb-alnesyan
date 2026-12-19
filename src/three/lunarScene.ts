@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { noise2 } from '../lib/noise';
+import { prefetchShipModel } from '../lib/device';
 import { createSkyBlackHole } from './skyBlackHole';
 import { getStageRenderer } from './stageRenderer';
 import { generateTerrain, LAND as LAND_XZ, terrainHeight, type TerrainData } from './terrainShared';
@@ -15,7 +16,6 @@ import { generateTerrain, LAND as LAND_XZ, terrainHeight, type TerrainData } fro
  *  - ballistic lunar dust (no air: straight radial sheets falling at 1.62 m/s²)
  */
 export interface LunarSceneOptions {
-  shipUrl: string;
   skyUrl: string;
   reducedMotion: boolean;
   /** Sky + terrain are on screen (ship may still be streaming in). */
@@ -36,17 +36,17 @@ export interface LunarSceneHandle {
 }
 
 // ---------- mission timeline (seconds after the ship model is ready) ----------
-const T_CRUISE_END = 4.7;
-const T_FLARE_END = 6.3;
-const T_TOUCHDOWN = 8.5;
-const T_SETTLED = T_TOUCHDOWN + 0.9;
-const HOVER_ALT = 7.2;
+const T_CRUISE_END = 2.5;
+const T_FLARE_END = 3.6;
+const T_TOUCHDOWN = 5.1;
+const T_SETTLED = T_TOUCHDOWN + 0.6;
+const HOVER_ALT = 6.0;
 
 const LAND = new THREE.Vector3(LAND_XZ.x, 0, LAND_XZ.z);
 const FINAL_YAW = THREE.MathUtils.degToRad(64);
 
 // Terminator: the cover's hard day/night edge across the regolith (dark side to the right).
-const TERM_P = new THREE.Vector2(LAND.x + 13, LAND.z + 6);
+const TERM_P = new THREE.Vector2(LAND.x + 24, LAND.z + 4);
 const TERM_DIR = new THREE.Vector2(-0.3, -0.95).normalize();
 
 function smoothstep(e0: number, e1: number, x: number): number {
@@ -180,17 +180,18 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   disposables.push(sky);
 
   // ---------- lighting ----------
-  const sun = new THREE.DirectionalLight(0xfff4e6, 4.2);
+  const sun = new THREE.DirectionalLight(0xfff0d8, 3.6);
   sun.position.set(LAND.x - 52, 13, LAND.z + 10);
   sun.target.position.copy(LAND);
   sun.castShadow = true;
-  const shadowSize = isPhone ? 1024 : 2048;
+  // Only the ship casts shadows on the flat plain: a small, tight shadow map is enough.
+  const shadowSize = isPhone ? 512 : 1024;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
-  Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 18, bottom: -18, near: 1, far: 120 });
+  Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 10, bottom: -10, near: 20, far: 90 });
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.04;
   scene.add(sun, sun.target);
-  scene.add(new THREE.HemisphereLight(0x4a5a78, 0x1c1c1e, 0.2));
+  scene.add(new THREE.HemisphereLight(0x5a6680, 0x3a2c18, 0.28));
 
   // ---------- camera framings ----------
   const camCinema = new THREE.Vector3();
@@ -203,11 +204,11 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   const rightDir = new THREE.Vector3(viewDir.z, 0, -viewDir.x);
   const shipC = new THREE.Vector3(LAND.x, 2.0, LAND.z);
   const frameFor = (halfW: number, ndcX: number, share: number, cam: THREE.Vector3, look: THREE.Vector3) => {
-    const dist = THREE.MathUtils.clamp(11.5 / (share * 2 * halfW), 18, 56);
+    const dist = THREE.MathUtils.clamp(11.5 / (share * 2 * halfW), 26, 80);
     cam.copy(shipC).addScaledVector(viewDir, dist);
-    cam.y = 2.0 + dist * 0.16;
+    cam.y = 2.0 + dist * 0.2;
     look.copy(shipC).addScaledVector(rightDir, -ndcX * dist * halfW);
-    look.y = 2.0 + dist * 0.06;
+    look.y = 2.0 + dist * 0.07;
   };
   const layout = (w: number, h: number) => {
     const aspect = w / h;
@@ -216,9 +217,9 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     camera.updateProjectionMatrix();
     const halfW = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect;
     const wide = THREE.MathUtils.clamp((aspect - 0.75) / 1.0, 0, 1);
-    frameFor(halfW, -0.6 * wide, THREE.MathUtils.lerp(0.62, 0.3, wide), camCinema, lookCinema);
+    frameFor(halfW, -0.5 * wide, THREE.MathUtils.lerp(0.46, 0.21, wide), camCinema, lookCinema);
     const freeNdc = Math.max(0.05, 1 - Math.min(0.95, 1000 / w));
-    const readShare = wide > 0.4 ? THREE.MathUtils.clamp(freeNdc * 0.6, 0.13, 0.3) : 0.62;
+    const readShare = wide > 0.4 ? THREE.MathUtils.clamp(freeNdc * 0.6, 0.12, 0.26) : 0.46;
     const readNdc = wide > 0.4 ? -1 + freeNdc * 0.55 : 0;
     frameFor(halfW, readNdc, readShare, camRead, lookRead);
     const pr = renderer.getPixelRatio();
@@ -226,9 +227,10 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   };
 
   // ---------- terrain (built off the main thread) ----------
-  const segs = isPhone ? 128 : 240;
+  // Flat plain: a coarse grid is enough (detail lives in the normal map).
+  const segs = isPhone ? 56 : 90;
   const texSize = isPhone ? 256 : 512;
-  const rockCount = isPhone ? 160 : 520;
+  const rockCount = isPhone ? 40 : 110;
   let terrainReady = false;
   terrainAsync(segs, texSize, rockCount).then((d) => {
     if (disposed) return;
@@ -253,9 +255,9 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     const mat = new THREE.MeshStandardMaterial({
       map,
       normalMap,
-      normalScale: new THREE.Vector2(0.75, 0.75),
+      normalScale: new THREE.Vector2(0.6, 0.6),
       vertexColors: true,
-      roughness: 0.97,
+      roughness: 0.95,
       metalness: 0,
       envMapIntensity: 0,
     });
@@ -264,7 +266,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     terrain.receiveShadow = true;
     scene.add(terrain);
 
-    const rockGeo = new THREE.IcosahedronGeometry(1, isPhone ? 2 : 3);
+    const rockGeo = new THREE.IcosahedronGeometry(1, 1);
     const p = rockGeo.attributes.position as THREE.BufferAttribute;
     const v = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) {
@@ -275,7 +277,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     }
     rockGeo.computeVertexNormals();
     const rockMat = new THREE.MeshStandardMaterial({
-      color: 0x6a6866,
+      color: 0x9a7a4a,
       roughness: 0.92,
       envMapIntensity: 0,
       normalMap,
@@ -285,8 +287,8 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     const rocks = new THREE.InstancedMesh(rockGeo, rockMat, d.rockCount);
     rocks.instanceMatrix.array.set(d.rockMatrices);
     rocks.instanceMatrix.needsUpdate = true;
-    rocks.castShadow = !isPhone;
-    rocks.receiveShadow = true;
+    rocks.castShadow = false;
+    rocks.receiveShadow = false;
     rocks.computeBoundingSphere();
     scene.add(rocks);
     disposables.push(geo, mat, map, normalMap, rockGeo, rockMat);
@@ -360,9 +362,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
 
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  loader.load(
-    opts.shipUrl,
-    (gltf) => {
+  const onShip = (gltf: { scene: THREE.Group }) => {
       if (disposed) return;
       const model = gltf.scene;
       const box = new THREE.Box3().setFromObject(model);
@@ -373,7 +373,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh) return;
         mesh.castShadow = true;
-        mesh.receiveShadow = !isPhone;
+        mesh.receiveShadow = false;
         const mat = mesh.material as THREE.MeshStandardMaterial;
         if (!mat) return;
         if (mat.map) mat.map.anisotropy = stage.maxAnisotropy;
@@ -382,7 +382,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
             color: 0x0c1218,
             metalness: 0.1,
             roughness: 0.05,
-            clearcoat: isPhone ? 0 : 1,
+            clearcoat: 0,
             clearcoatRoughness: 0.04,
             transparent: true,
             opacity: 0.72,
@@ -449,15 +449,16 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
 
       modelLoaded = true;
       shipRoot.visible = true;
-    },
-    undefined,
-    (err) => {
-      opts.onError?.(err);
-    }
-  );
+  };
+  prefetchShipModel()
+    .then((buf) => {
+      if (disposed) return;
+      loader.parse(buf, '', onShip, (err) => opts.onError?.(err));
+    })
+    .catch((err) => opts.onError?.(err));
 
   // ---------- lunar dust ----------
-  const DUST_MAX = isPhone ? 700 : 2200;
+  const DUST_MAX = isPhone ? 500 : 1400;
   const dPos = new Float32Array(DUST_MAX * 3);
   const dVel = new Float32Array(DUST_MAX * 3);
   const dLife = new Float32Array(DUST_MAX);
@@ -473,7 +474,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   const dustMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uScale: { value: 1 }, uColor: { value: new THREE.Color(0xb9b4aa) } },
+    uniforms: { uScale: { value: 1 }, uColor: { value: new THREE.Color(0xd8bf8a) } },
     vertexShader: /* glsl */ `
       attribute float aSize; attribute float aAlpha; uniform float uScale; varying float vAlpha;
       void main() {
@@ -555,10 +556,10 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   };
 
   // ---------- flight path ----------
-  const P0 = new THREE.Vector3(LAND.x + 46, 58, LAND.z - 320);
-  const P1 = new THREE.Vector3(LAND.x - 44, 44, LAND.z - 170);
-  const P2 = new THREE.Vector3(LAND.x - 30, 17, LAND.z - 34);
-  const P3 = new THREE.Vector3(LAND.x - 9, HOVER_ALT + 3.6, LAND.z - 7);
+  const P0 = new THREE.Vector3(LAND.x + 40, 46, LAND.z - 150);
+  const P1 = new THREE.Vector3(LAND.x - 34, 36, LAND.z - 90);
+  const P2 = new THREE.Vector3(LAND.x - 26, 14, LAND.z - 24);
+  const P3 = new THREE.Vector3(LAND.x - 8, HOVER_ALT + 3.2, LAND.z - 6);
   const cruise = new THREE.CubicBezierCurve3(P0, P1, P2, P3);
   const hoverPoint = new THREE.Vector3(LAND.x, HOVER_ALT, LAND.z);
   const finalQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, FINAL_YAW, 0, 'YXZ'));
@@ -589,7 +590,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     landedFor: -1,
   };
   const cruiseEndPos = cruise.getPoint(1);
-  const cruiseEndVel = cruise.getTangent(1).multiplyScalar(14);
+  const cruiseEndVel = cruise.getTangent(1).multiplyScalar(12);
   const cruiseEndQuat = flightQuat(cruiseEndPos, cruiseEndVel, 0, new THREE.Quaternion());
 
   const evalShip = (t: number) => {
@@ -763,8 +764,8 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
 
     // camera: cinematic push-in, smooth reframe for reading, parallax, touchdown shake
     const damp = 1 - Math.exp(-2.6 * dt);
-    smPx += (pointerX - smPx) * damp;
-    smPy += (pointerY - smPy) * damp;
+    smPx += ((reading ? 0 : pointerX) - smPx) * damp;
+    smPy += ((reading ? 0 : pointerY) - smPy) * damp;
     readBlend += ((reading ? 1 : 0) - readBlend) * (1 - Math.exp(-1.6 * dt));
     camBase.lerpVectors(camCinema, camRead, readBlend);
     lookBase.lerpVectors(lookCinema, lookRead, readBlend);
@@ -829,7 +830,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     },
     setReading: (r) => {
       reading = r;
-      stage.setLowPower(r && isPhone);
+      stage.setLowPower(r); // reading: near-static scene, 30 fps frees the GPU for the page
     },
     dispose: () => {
       disposed = true;

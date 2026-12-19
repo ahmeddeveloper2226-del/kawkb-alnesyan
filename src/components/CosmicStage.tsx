@@ -16,9 +16,6 @@ interface CosmicStageProps {
   onUnavailable?: () => void;
 }
 
-function pickShipUrl(isPhone: boolean): string {
-  return `${import.meta.env.BASE_URL}models/${isPhone ? 'shuttle-mobile.glb' : 'shuttle.glb'}`;
-}
 
 /**
  * Background: the shared WebGL canvas (lensed sky + black hole, moon, ORORA 7 landing, and the
@@ -47,7 +44,6 @@ export function CosmicStage({ stage, isAdminRoute = false, introRun, onLanded, o
     }
     mount.appendChild(stageR.canvas);
     const handle = createLunarScene({
-      shipUrl: pickShipUrl(stageR.isPhone),
       skyUrl: vacuumSkyUrl,
       reducedMotion,
       onSceneReady: () => setSceneVisible(true),

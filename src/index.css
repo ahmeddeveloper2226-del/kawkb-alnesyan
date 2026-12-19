@@ -190,16 +190,16 @@
 }
 
 .anim-title-zoom-out {
-  animation: titleZoomOutSequence 4.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: titleZoomOutSequence 3.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform, opacity;
 }
 
 .anim-kicker-fade {
-  animation: kickerFade 4.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: kickerFade 3.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .anim-subtitle-fade {
-  animation: subtitleFade 4.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: subtitleFade 3.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

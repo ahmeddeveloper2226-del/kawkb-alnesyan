@@ -138,9 +138,9 @@ function KawkabApp() {
       audioEngine.playBookOpen();
       schedule(() => {
         setStage('zoom_in');
-        schedule(() => setStage('reading'), 1150);
-      }, 1750);
-    }, 3850);
+        schedule(() => setStage('reading'), 1000);
+      }, 1450);
+    }, 2900);
   }, [clearChoreographyTimers, schedule]);
 
   const runOpeningSequence = useCallback(() => {
@@ -568,7 +568,7 @@ function KawkabApp() {
         stage={stage}
         isAdminRoute={isAdminRoute}
         introRun={introRun}
-        onLanded={() => window.setTimeout(runBookSequence, 600)}
+        onLanded={() => window.setTimeout(runBookSequence, 250)}
         onUnavailable={() => runBookSequence()}
       />
 
