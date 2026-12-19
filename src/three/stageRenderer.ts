@@ -116,7 +116,8 @@ function create(): StageRenderer {
     const avg = acc / count;
     acc = 0;
     count = 0;
-    const minDpr = isPhone ? 1 : 0.8;
+    // Never drop below the screen's real resolution (that is what looked pixelated).
+    const minDpr = Math.min(1, window.devicePixelRatio || 1);
     const before = pixelRatio;
     if (avg > 18.5 && pixelRatio > minDpr) {
       pixelRatio = Math.max(minDpr, pixelRatio - 0.15);

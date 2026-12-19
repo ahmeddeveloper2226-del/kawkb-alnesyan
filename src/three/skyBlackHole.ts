@@ -98,17 +98,41 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
         return v;
       }
 
+      // Real-size point stars at native resolution (resolution independent, anti-aliased),
+      // denser and brighter along the Milky Way, with colour temperatures and slow scintillation.
+      vec3 starLayer(vec2 p, float cell, float density, float bright) {
+        vec2 g = p / cell;
+        vec2 id = floor(g);
+        float h = hash(id);
+        if (h > density) return vec3(0.0);
+        vec2 off = (vec2(hash(id + 11.7), hash(id + 3.9)) - 0.5) * 0.6;
+        vec2 d = (fract(g) - 0.5 - off) * cell; // in CSS pixels
+        float size = 0.5 + 0.55 * hash(id + 5.1);
+        float b = pow(hash(id + 9.3), 5.0) * bright + 0.1;
+        float tw = 0.85 + 0.15 * sin(uTime * (0.6 + 2.2 * hash(id + 2.2)) + 6.283 * hash(id + 4.4));
+        float core = exp(-dot(d, d) / (size * size));
+        vec3 tint = mix(vec3(1.0, 0.8, 0.6), vec3(0.7, 0.83, 1.0), hash(id + 7.7));
+        tint = mix(vec3(1.0), tint, 0.6);
+        return tint * core * b * tw;
+      }
+      vec3 starField(vec2 p, float milky) {
+        vec3 s = starLayer(p, 9.0, 0.5, 0.9) * (0.25 + 3.0 * milky);
+        s += starLayer(p + 37.0, 23.0, 0.6, 1.8);
+        s += starLayer(p + 91.0, 61.0, 0.65, 3.2);
+        return s;
+      }
+
       vec3 skyAt(vec2 px) {
         vec2 uv = px / uRes;
         uv = (uv - 0.5) * uSkyScale + 0.5 + uFocus + uPar;
         vec3 c = texture2D(uSky, uv).rgb;
-        // lift the Milky Way and star highlights while keeping the vacuum black
+        // The photo provides the soft Milky Way glow; gentle lift only (strong boosts exposed
+        // compression blocks). Crisp point stars are drawn procedurally on top (starField).
         float l = dot(c, vec3(0.299, 0.587, 0.114));
-        c *= 1.0 + 1.35 * smoothstep(0.03, 0.35, l);
-        c = mix(vec3(l), c, 1.25); // a touch more colour in the galactic band
-        // twinkle: bright points shimmer independently
-        float tw = hash(floor(px / (3.0 * uDpr)));
-        c *= 1.0 + smoothstep(0.35, 0.8, l) * 0.35 * sin(uTime * (1.5 + tw * 2.5) + tw * 6.283);
+        c *= 0.92 + 0.45 * smoothstep(0.04, 0.4, l);
+        c = mix(vec3(l), c, 1.15);
+        vec2 cssP = (uv) * (uRes / uDpr) / uSkyScale; // star coordinates follow the sky drift
+        c += starField(cssP, l);
         return max(c, 0.0);
       }
 
@@ -232,7 +256,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
 
   // The sky shader runs on a half-resolution target (a quarter of the pixels), then a trivial
   // pass scales it up behind the 3D scene. Stars, glow and the disk are soft, so it looks the same.
-  const RT_SCALE = 0.5;
+  const RT_SCALE = 1; // full resolution: crisp stars, no pixelation
   const rt = new THREE.WebGLRenderTarget(2, 2, {
     depthBuffer: false,
     stencilBuffer: false,
