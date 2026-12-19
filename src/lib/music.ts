@@ -6,6 +6,8 @@
 const MUSIC_URL = `${import.meta.env.BASE_URL}audio/theme.mp3`;
 const PREF_KEY = 'kawkab-music';
 const TARGET_VOLUME = 0.5;
+/** The track's first 11 seconds are skipped (also when it loops). */
+const START_AT = 11;
 
 let audio: HTMLAudioElement | null = null;
 let wanted = false;
@@ -15,10 +17,19 @@ let gestureHooked = false;
 function el(): HTMLAudioElement {
   if (!audio) {
     audio = new Audio();
-    audio.src = MUSIC_URL;
-    audio.loop = true;
+    // Media fragment: start streaming/playing at 0:11 instead of 0:00.
+    audio.src = `${MUSIC_URL}#t=${START_AT}`;
+    audio.loop = false; // looped manually so every repeat also skips the first 11 s
     audio.preload = 'none';
     audio.volume = 0;
+    const a = audio;
+    a.addEventListener('ended', () => {
+      a.currentTime = START_AT;
+      void a.play().catch(() => {});
+    });
+    a.addEventListener('loadedmetadata', () => {
+      if (a.currentTime < START_AT) a.currentTime = START_AT;
+    });
   }
   return audio;
 }

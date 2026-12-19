@@ -58,7 +58,7 @@ function create(): StageRenderer {
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: !isPhone,
+    antialias: true,
     alpha: true,
     powerPreference: 'high-performance',
     stencil: false,
@@ -72,8 +72,11 @@ function create(): StageRenderer {
   renderer.shadowMap.autoUpdate = true;
 
   // Resolution caps tuned for smoothness over sharpness (the scene is soft & cinematic anyway).
-  const maxDpr = isPhone ? 1.15 : 1.25;
-  let pixelRatio = Math.min(window.devicePixelRatio || 1, maxDpr);
+  // Phones get the same scene but a higher pixel ratio: their screens are small and viewed up
+  // close, so a low ratio looked blurry. Adaptive scaling below keeps the frame rate smooth.
+  const maxDpr = isPhone ? 2 : 1.25;
+  // Phones start at 1.5 and climb towards 2 only if frames stay fast.
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, isPhone ? 1.5 : maxDpr);
   renderer.setPixelRatio(pixelRatio);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -113,7 +116,7 @@ function create(): StageRenderer {
     const avg = acc / count;
     acc = 0;
     count = 0;
-    const minDpr = isPhone ? 0.7 : 0.8;
+    const minDpr = isPhone ? 1 : 0.8;
     const before = pixelRatio;
     if (avg > 18.5 && pixelRatio > minDpr) {
       pixelRatio = Math.max(minDpr, pixelRatio - 0.15);
@@ -164,7 +167,7 @@ function create(): StageRenderer {
     canvas,
     envTexture,
     isPhone,
-    maxAnisotropy: Math.min(isPhone ? 4 : 8, renderer.capabilities.getMaxAnisotropy()),
+    maxAnisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
     addLayer: (layer) => {
       layers.push(layer);
       layers.sort((a, b) => a.order - b.order);
@@ -179,7 +182,7 @@ function create(): StageRenderer {
       lowPower = low;
       // Reading = text on the 3D pages: render sharper (the scene idles at ~30 fps meanwhile).
       const target = low
-        ? Math.min(window.devicePixelRatio || 1, isPhone ? 1.75 : 2)
+        ? Math.min(window.devicePixelRatio || 1, isPhone ? 2.5 : 2)
         : Math.min(window.devicePixelRatio || 1, maxDpr);
       if (target !== pixelRatio) {
         pixelRatio = target;

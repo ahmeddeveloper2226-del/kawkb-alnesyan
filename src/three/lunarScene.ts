@@ -164,7 +164,7 @@ function terrainAsync(segs: number, texSize: number, rocks: number): Promise<Ter
 export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | null {
   const stage = getStageRenderer();
   if (!stage) return null;
-  const { renderer, isPhone } = stage;
+  const { renderer } = stage;
   const { reducedMotion } = opts;
 
   const scene = new THREE.Scene();
@@ -187,7 +187,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   sun.target.position.copy(LAND);
   sun.castShadow = true;
   // Only the ship casts shadows on the flat plain: a small, tight shadow map is enough.
-  const shadowSize = isPhone ? 512 : 1024;
+  const shadowSize = 1024;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
   Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 10, bottom: -10, near: 20, far: 90 });
   sun.shadow.bias = -0.0004;
@@ -230,9 +230,9 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
 
   // ---------- terrain (built off the main thread) ----------
   // Flat plain: a coarse grid is enough (detail lives in the normal map).
-  const segs = isPhone ? 56 : 90;
-  const texSize = isPhone ? 256 : 512;
-  const rockCount = isPhone ? 40 : 110;
+  const segs = 90;
+  const texSize = 512;
+  const rockCount = 110;
   let terrainReady = false;
   terrainAsync(segs, texSize, rockCount).then((d) => {
     if (disposed) return;
@@ -343,7 +343,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   let modelLoaded = false;
 
   const makePlume = (len: number, radius: number, core: number, outer: number): Plume => {
-    const geo = new THREE.CylinderGeometry(radius * 0.25, radius, 1, isPhone ? 14 : 22, isPhone ? 4 : 8, true);
+    const geo = new THREE.CylinderGeometry(radius * 0.25, radius, 1, 22, 8, true);
     geo.translate(0, 0.5, 0);
     const mat = createPlumeMaterial(new THREE.Color(core), new THREE.Color(outer));
     const mesh = new THREE.Mesh(geo, mat);
@@ -460,7 +460,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     .catch((err) => opts.onError?.(err));
 
   // ---------- lunar dust ----------
-  const DUST_MAX = isPhone ? 500 : 1400;
+  const DUST_MAX = 1400;
   const dPos = new Float32Array(DUST_MAX * 3);
   const dVel = new Float32Array(DUST_MAX * 3);
   const dLife = new Float32Array(DUST_MAX);
@@ -703,7 +703,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
         if (!touchdownFired) {
           touchdownFired = true;
           shake = 1;
-          spawnDust(isPhone ? 110 : 280, state.pos.x, state.pos.z, 0.6);
+          spawnDust(280, state.pos.x, state.pos.z, 0.6);
         }
         if (!landedNotified && t >= T_SETTLED) {
           landedNotified = true;
@@ -746,7 +746,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
 
       if (state.retroThrust > 0.05 && state.alt < 9) {
         const power = state.retroThrust * (1 - state.alt / 9);
-        const n = Math.floor((isPhone ? 140 : 380) * power * dt + Math.random());
+        const n = Math.floor(380 * power * dt + Math.random());
         if (n > 0) spawnDust(n, state.pos.x, state.pos.z, power);
       }
       const scour = state.landedFor >= 0 ? 1 : smoothstep(9, 1, state.alt) * state.retroThrust;

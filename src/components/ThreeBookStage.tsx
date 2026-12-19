@@ -308,11 +308,9 @@ export function ThreeBookStage({
 
     const maxAniso = stageR.maxAnisotropy;
     // Clearcoat is a second specular lobe: worth it on desktop, skipped on phones.
-    const coverMaterial = (p: THREE.MeshPhysicalMaterialParameters): THREE.MeshStandardMaterial => {
-      if (!stageR.isPhone) return new THREE.MeshPhysicalMaterial(p);
-      const { clearcoat: _c, clearcoatRoughness: _r, ...rest } = p;
-      return new THREE.MeshStandardMaterial(rest as THREE.MeshStandardMaterialParameters);
-    };
+    // Same glossy covers on every device (phones included).
+    const coverMaterial = (p: THREE.MeshPhysicalMaterialParameters): THREE.MeshStandardMaterial =>
+      new THREE.MeshPhysicalMaterial(p);
     const texLoader = new THREE.TextureLoader();
     const disposables: THREE.Texture[] = [];
 
@@ -665,7 +663,7 @@ export function ThreeBookStage({
     const dotTex = createPinpointTexture();
     disposables.push(dotTex);
 
-    const moteCount = stageR.isPhone ? 40 : 90;
+    const moteCount = 90;
     const motePositions = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i++) {
       motePositions[i * 3] = (Math.random() - 0.5) * 14;

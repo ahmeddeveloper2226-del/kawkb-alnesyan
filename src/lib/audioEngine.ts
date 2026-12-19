@@ -448,7 +448,6 @@ class CosmicAudioEngine {
     sub.stop(now + 1.8);
 
     // Delayed rich page rustle as the front cover clears the block
-    window.setTimeout(() => this.playPageFlip('next'), 180);
   }
 
   public playUnlockChime(): void {

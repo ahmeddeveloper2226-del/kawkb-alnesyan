@@ -45,8 +45,8 @@
           l.setAttribute('fetchpriority', 'high');
           document.head.appendChild(l);
         };
-        add(phone ? './sky-m.webp' : './sky.webp', 'image', 'image/webp');
-        add(phone ? './models/ship-lite.glb' : './models/ship.glb', 'fetch');
+        add('./sky.webp', 'image', 'image/webp'); // same assets on phone and PC
+        add('./models/ship.glb', 'fetch');
       })();
     </script>
   </head>

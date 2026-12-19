@@ -425,7 +425,6 @@ function KawkabApp() {
       setStage('zoom_out');
       schedule(() => {
         setStage('flipping');
-        audioEngine.playPageFlip('next');
         schedule(() => {
           setCurrentPage(targetChapter.startPage);
           if (inRight) setCurrentRightPreview(inRight);
@@ -453,7 +452,6 @@ function KawkabApp() {
         setStage('chapter_gate');
         return;
       }
-      audioEngine.playPageFlip(clamped >= currentPage ? 'next' : 'prev');
       setCurrentPage(clamped);
     },
     [chapters, currentChapter, totalPages, unlockedChapterOrder, currentPage]
