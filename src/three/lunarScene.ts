@@ -345,6 +345,22 @@ export function createLunarScene(container: HTMLElement, opts: LunarSceneOptions
   // ---------- terrain ----------
   const camBase = new THREE.Vector3();
   const lookBase = new THREE.Vector3();
+  // Two framings: "cinema" (intro/landing) and "reading" (ship slid to the far left so it stays
+  // visible beside the centered book). The camera blends between them smoothly.
+  const camCinema = new THREE.Vector3();
+  const lookCinema = new THREE.Vector3();
+  const camRead = new THREE.Vector3();
+  const lookRead = new THREE.Vector3();
+  const frameFor = (aspect: number, halfW: number, ndcX: number, shipShare: number, cam: THREE.Vector3, look: THREE.Vector3) => {
+    const dist = THREE.MathUtils.clamp(11.5 / (shipShare * 2 * halfW), 18, 56);
+    const viewDir = new THREE.Vector3(0.38, 0, 1).normalize(); // camera sits front-right of the ship
+    const shipC = new THREE.Vector3(LAND.x, 2.0, LAND.z);
+    cam.copy(shipC).addScaledVector(viewDir, dist);
+    cam.y = 2.0 + dist * 0.16;
+    const right = new THREE.Vector3(viewDir.z, 0, -viewDir.x);
+    look.copy(shipC).addScaledVector(right, -ndcX * dist * halfW);
+    look.y = 2.0 + dist * 0.06;
+  };
   const layoutCamera = () => {
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
@@ -355,22 +371,17 @@ export function createLunarScene(container: HTMLElement, opts: LunarSceneOptions
     camera.updateProjectionMatrix();
     const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const halfW = halfH * aspect;
-    // Where the landed ship should sit horizontally (NDC): left third beside the
-    // centered book on wide screens, centered in the lower band on portrait phones.
     const wide = THREE.MathUtils.clamp((aspect - 0.75) / 1.0, 0, 1);
-    const ndcX = -0.6 * wide;
-    // Distance so the ship occupies a pleasant share of the frame width.
-    const shipShare = THREE.MathUtils.lerp(0.62, 0.3, wide);
-    const dist = THREE.MathUtils.clamp(11.5 / (shipShare * 2 * halfW), 18, 46);
-    const viewDir = new THREE.Vector3(0.38, 0, 1).normalize(); // camera sits front-right of the ship
-    const shipC = new THREE.Vector3(LAND.x, 2.0, LAND.z);
-    camBase.copy(shipC).addScaledVector(viewDir, dist);
-    camBase.y = 2.0 + dist * 0.16;
-    const right = new THREE.Vector3(viewDir.z, 0, -viewDir.x); // screen-right as seen from the camera
-    // Shift the look target right so the ship lands at ndcX (and the horizon sits ~55% down).
-    lookBase.copy(shipC).addScaledVector(right, -ndcX * dist * halfW);
-    lookBase.y = 2.0 + dist * 0.06;
+    // cinema: left third, generous size; reading: hug the left edge beside the ~980px book
+    frameFor(aspect, halfW, -0.6 * wide, THREE.MathUtils.lerp(0.62, 0.3, wide), camCinema, lookCinema);
+    const bookHalfNdc = Math.min(0.95, 1000 / w);
+    const freeNdc = Math.max(0.05, 1 - bookHalfNdc); // free strip width (in NDC) left of the book
+    // freeNdc/2 is the free strip as a fraction of the screen width
+    const readShare = wide > 0.4 ? THREE.MathUtils.clamp(freeNdc * 0.6, 0.13, 0.3) : 0.62;
+    const readNdc = wide > 0.4 ? -1 + freeNdc * 0.55 : 0;
+    frameFor(aspect, halfW, readNdc, readShare, camRead, lookRead);
   };
+  let readBlend = 0;
   layoutCamera();
 
   const camRefX = LAND.x + 12;
@@ -1037,6 +1048,9 @@ export function createLunarScene(container: HTMLElement, opts: LunarSceneOptions
     smPx += (pointerX - smPx) * damp;
     smPy += (pointerY - smPy) * damp;
     const push = reducedMotion ? 1 : smoothstep(0, T_TOUCHDOWN + 1.5, t);
+    readBlend += ((reading ? 1 : 0) - readBlend) * (1 - Math.exp(-1.6 * dt));
+    camBase.lerpVectors(camCinema, camRead, readBlend);
+    lookBase.lerpVectors(lookCinema, lookRead, readBlend);
     camPos.copy(camBase);
     camPos.z += (1 - push) * 3.2;
     camPos.y += (1 - push) * 1.1 + (reading ? 0 : 0);
