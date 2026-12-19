@@ -112,7 +112,7 @@ export function CosmicStage({ stage, isAdminRoute = false, introRun, onLanded, o
         className="absolute inset-0"
         style={{
           opacity: sceneVisible && !webglFailed ? 1 : 0,
-          transition: 'opacity 0.7s ease-out',
+          transition: 'opacity 0.45s ease-out',
         }}
       />
 

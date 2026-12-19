@@ -622,6 +622,27 @@ export function ThreeBookStage({
     };
     window.addEventListener('pointermove', onPointerMove, { passive: true });
 
+    const lookTarget = new THREE.Vector3(0, 0, 0);
+    const PAGE_PLANE_Z = HALF_PAGES + 0.005;
+    /** Camera pose that projects the 3D open pages onto the reader's real page rectangle. */
+    const computeReaderAim = (): { x: number; y: number; z: number } | null => {
+      const el = document.querySelector('[data-reader-pages]') as HTMLElement | null;
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width < 40 || r.height < 40) return null;
+      const dual = r.width / r.height > 1.1; // two pages side by side vs a single page
+      const x0 = dual ? -0.04 : 1.1; // spread centre, or the right (first) page in RTL
+      const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const d = (PAGE_H * viewH) / (2 * tanH * r.height);
+      const ndcX = ((r.left + r.width / 2) / viewW) * 2 - 1;
+      const ndcY = 1 - ((r.top + r.height / 2) / viewH) * 2;
+      return {
+        x: x0 - ndcX * d * tanH * camera.aspect,
+        y: -ndcY * d * tanH,
+        z: PAGE_PLANE_Z + d,
+      };
+    };
+
     const onResize = (w: number, h: number) => {
       viewW = w;
       viewH = h;
@@ -688,9 +709,16 @@ export function ThreeBookStage({
         bookRoot.rotation.x = THREE.MathUtils.damp(bookRoot.rotation.x, 0.02, 4.5, dt);
         bookRoot.rotation.y = THREE.MathUtils.damp(bookRoot.rotation.y, 0, 4.5, dt);
 
-        camera.position.x = THREE.MathUtils.damp(camera.position.x, 0, 3.4, dt);
-        camera.position.y = THREE.MathUtils.damp(camera.position.y, 0.04, 3.4, dt);
-        camera.position.z = THREE.MathUtils.damp(camera.position.z, isNarrow ? 8.6 : 6.3, 3.2, dt);
+        // Land the camera so the 3D pages sit exactly on top of the real (still invisible) reader
+        // pages, looking straight at them: the reader then cross-dissolves in over an identical image.
+        const aim = computeReaderAim();
+        const tx = aim ? aim.x : 0;
+        const ty = aim ? aim.y : 0.04;
+        const tz = aim ? aim.z : isNarrow ? 8.6 : 6.3;
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, tx, 6, dt);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, ty, 6, dt);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, tz, 6, dt);
+        lookTarget.set(camera.position.x, camera.position.y, aim ? PAGE_PLANE_Z : 0);
       } else if (cur === 'zoom_out') {
         bookRoot.visible = true;
         flipPivot.visible = false;
@@ -716,8 +744,13 @@ export function ThreeBookStage({
         camera.position.z = THREE.MathUtils.damp(camera.position.z, openCamZ - 0.32, 2.8, dt);
       }
 
-      _vec3.set(0, 0, 0);
-      camera.lookAt(_vec3);
+      if (cur !== 'zoom_in' && !(cur === 'reading' && bookRoot.visible)) {
+        // ease the look target back to the book centre for every other shot
+        lookTarget.x = THREE.MathUtils.damp(lookTarget.x, 0, 5, dt);
+        lookTarget.y = THREE.MathUtils.damp(lookTarget.y, 0, 5, dt);
+        lookTarget.z = THREE.MathUtils.damp(lookTarget.z, 0, 5, dt);
+      }
+      camera.lookAt(lookTarget);
       return bookRoot.visible;
     };
 

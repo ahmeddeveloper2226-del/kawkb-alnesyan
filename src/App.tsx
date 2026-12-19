@@ -10,6 +10,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PdfReaderView } from './components/PdfReaderView';
 import { ThreeBookStage } from './components/ThreeBookStage';
 import { audioEngine } from './lib/audioEngine';
+import { musicPreference, setMusic, startMusicSoon } from './lib/music';
 import {
   onAuthChange,
   preloadBackendWhenIdle,
@@ -94,7 +95,15 @@ function KawkabApp() {
     const saved = localStorage.getItem('kawkab-tint');
     return saved === 'sepia' || saved === 'night' || saved === 'paper' ? saved : 'paper';
   });
-  const [audioEnabled, setAudioEnabled] = useState(false);
+  const [audioEnabled, setAudioEnabled] = useState(() => musicPreference());
+
+  // Interstellar score in the background (+ page-turn sounds) unless the reader muted it.
+  useEffect(() => {
+    if (isAdminRoute) return;
+    audioEngine.setSfx(musicPreference());
+    startMusicSoon(1500);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 3D book page preview textures
   const [currentRightPreview, setCurrentRightPreview] = useState<string | null>(null);
@@ -139,7 +148,7 @@ function KawkabApp() {
       audioEngine.playBookOpen();
       schedule(() => {
         setStage('zoom_in');
-        schedule(() => setStage('reading'), 900);
+        schedule(() => setStage('reading'), 1250);
       }, 1300);
     }, 2400);
   }, [clearChoreographyTimers, schedule]);
@@ -451,9 +460,11 @@ function KawkabApp() {
   );
 
   const handleToggleAudio = () => {
-    const next = audioEngine.toggle();
+    const next = !audioEnabled;
     setAudioEnabled(next);
-    showToast(next ? 'تم تشغيل موسيقى الفضاء وصوت تقليب الصفحات.' : 'تم كتم الصوت.');
+    setMusic(next);
+    audioEngine.setSfx(next);
+    showToast(next ? 'تم تشغيل الموسيقى.' : 'تم كتم الصوت.');
   };
 
   const handleChangeTint = (tint: PaperTint) => {
@@ -769,12 +780,15 @@ function KawkabApp() {
           />
 
           {/* Built-In Two-Page Spread PDF Reader */}
-          {(stage === 'reading' || stage === 'chapter_gate') && (
+          {(stage === 'reading' || stage === 'chapter_gate' || stage === 'zoom_in') && (
             <main
               className={
                 stage === 'reading'
                   ? `reader-enter relative z-20 ${isDesktop ? 'pt-0' : 'pt-6'}`
-                  : 'relative z-20 opacity-40 pointer-events-none transition-opacity duration-500'
+                  : stage === 'zoom_in'
+                    ? // laid out invisibly so the 3D book can land exactly on the real pages
+                      'relative z-20 opacity-0 pointer-events-none'
+                    : 'relative z-20 opacity-40 pointer-events-none transition-opacity duration-500'
               }
             >
               <PdfReaderView

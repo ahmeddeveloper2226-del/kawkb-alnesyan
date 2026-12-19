@@ -99,7 +99,31 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
       vec3 skyAt(vec2 px) {
         vec2 uv = px / uRes;
         uv = (uv - 0.5) * uSkyScale + 0.5 + uFocus + uPar;
-        return texture2D(uSky, uv).rgb;
+        vec3 c = texture2D(uSky, uv).rgb;
+        // lift the Milky Way and star highlights while keeping the vacuum black
+        float l = dot(c, vec3(0.299, 0.587, 0.114));
+        c *= 1.0 + 1.35 * smoothstep(0.03, 0.35, l);
+        c = mix(vec3(l), c, 1.25); // a touch more colour in the galactic band
+        // twinkle: bright points shimmer independently
+        float tw = hash(floor(px / (3.0 * uDpr)));
+        c *= 1.0 + smoothstep(0.35, 0.8, l) * 0.35 * sin(uTime * (1.5 + tw * 2.5) + tw * 6.283);
+        return max(c, 0.0);
+      }
+
+      // A few bright foreground stars with soft diffraction spikes.
+      vec3 brightStars(vec2 px) {
+        vec3 acc = vec3(0.0);
+        for (int i = 0; i < 6; i++) {
+          float fi = float(i);
+          vec2 sp = vec2(hash(vec2(fi, 7.1)), 0.42 + 0.56 * hash(vec2(3.3, fi))) * uRes;
+          vec2 d = (px - sp) / uDpr;
+          float tw = 0.75 + 0.25 * sin(uTime * (0.8 + fi * 0.37) + fi);
+          float core = exp(-dot(d, d) / 2.2);
+          float spikes = exp(-abs(d.x) * 0.09) * exp(-d.y * d.y / 0.5) + exp(-abs(d.y) * 0.09) * exp(-d.x * d.x / 0.5);
+          vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.9, 0.75), hash(vec2(fi, 2.0)));
+          acc += tint * (core * 1.4 + spikes * 0.35) * tw * (0.5 + 0.5 * hash(vec2(fi, 9.0)));
+        }
+        return acc;
       }
 
       const float K = 0.2;    // sin(inclination): we see the disk almost edge-on
@@ -147,7 +171,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
         float outside = smoothstep(0.985, 1.015, r);
         vec3 sky = skyAt(uBH + beta * uRs);
         float mag = 1.0 + 0.5 * exp(-pow((r - thetaE) / 0.45, 2.0));
-        vec3 col = sky * mag * outside;
+        vec3 col = (sky + brightStars(uBH + beta * uRs)) * mag * outside;
 
         // --- far half of the disk, seen through the lens (arcs over and under the shadow) ---
         float aF;
@@ -167,7 +191,8 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
         vec3 em = far;
         em += vec3(1.0, 0.8, 0.55) * exp(-pow((r - 1.035) / 0.018, 2.0)) * 1.6;
         em += vec3(1.0, 0.7, 0.45) * exp(-pow((r - 1.11) / 0.03, 2.0)) * 0.35;
-        em += vec3(1.0, 0.55, 0.25) * 0.1 * exp(-(r - 1.0) * 0.5) * outside;
+        em += vec3(1.0, 0.55, 0.25) * 0.13 * exp(-(r - 1.0) * 0.45) * outside;
+        em += vec3(1.0, 0.62, 0.32) * 0.05 * exp(-(r - 1.0) * 0.12) * outside; // wide warm haze
         // cinematic glow streak along the disk plane (bloom, without a post-processing pass)
         em += vec3(1.0, 0.6, 0.3) * 0.22 * exp(-abs(q.y) / 0.28) * exp(-max(abs(q.x) - 1.4, 0.0) * 0.32) * outside;
         col = col * (1.0 - aF * 0.9);
@@ -242,8 +267,10 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
     },
     update: (time, parX, parY, readBlend) => {
       uniforms.uTime.value = time;
-      const breathe = Math.sin(time * 0.15) * 0.003;
-      uniforms.uPar.value.set(-parX * 0.008 + breathe, parY * 0.006);
+      // slow living drift of the whole sky, plus pointer parallax
+      const driftX = Math.sin(time * 0.021) * 0.012 + Math.sin(time * 0.15) * 0.002;
+      const driftY = Math.cos(time * 0.017) * 0.006;
+      uniforms.uPar.value.set(-parX * 0.008 + driftX, parY * 0.006 + driftY);
       const x = bhCinema.x + (bhRead.x - bhCinema.x) * readBlend - parX * 10;
       const y = bhCinema.y + (bhRead.y - bhCinema.y) * readBlend + parY * 7;
       uniforms.uBH.value.set(x * dpr, y * dpr);

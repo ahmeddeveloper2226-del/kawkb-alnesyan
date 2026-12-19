@@ -3,6 +3,9 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 export type PdfDocumentHandle = PDFDocumentProxy;
 
+/** Warm book-paper tone every page is printed on (reader + 3D book textures). */
+export const PAPER_TONE = '#F3ECDD';
+
 // pdf.js (~450 KB) is loaded on demand, not in the first download.
 let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
 function loadPdfjs() {
@@ -64,6 +67,18 @@ export async function renderPdfPageToCanvas(
     canvasContext: ctx,
     viewport,
   }).promise;
+
+  // Unify the paper: the novel PDF contains white blocks that do not cover the whole page.
+  // Multiplying by the paper tone turns every white (and transparent) area into the same
+  // paper colour while black ink stays black — one seamless page, matching the 3D book.
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = PAPER_TONE;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.globalCompositeOperation = 'destination-over';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
 }
 
 export async function renderPdfPageDataUrl(

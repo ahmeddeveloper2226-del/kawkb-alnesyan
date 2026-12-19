@@ -143,6 +143,12 @@ class CosmicAudioEngine {
     return buffer;
   }
 
+  /** Page-turn / book sounds only (the background score is handled by music.ts). */
+  public setSfx(on: boolean): void {
+    this.enabled = on;
+    if (!on) this.stopAmbiance();
+  }
+
   public isEnabled(): boolean {
     return this.enabled;
   }

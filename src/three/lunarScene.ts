@@ -558,7 +558,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   };
 
   // ---------- flight path ----------
-  const P0 = new THREE.Vector3(LAND.x + 40, 46, LAND.z - 150);
+  const P0 = new THREE.Vector3(LAND.x + 30, 36, LAND.z - 95); // visible from the first frame
   const P1 = new THREE.Vector3(LAND.x - 34, 36, LAND.z - 90);
   const P2 = new THREE.Vector3(LAND.x - 26, 14, LAND.z - 24);
   const P3 = new THREE.Vector3(LAND.x - 8, HOVER_ALT + 3.2, LAND.z - 6);

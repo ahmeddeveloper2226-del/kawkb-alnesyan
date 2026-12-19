@@ -356,7 +356,7 @@ export function PdfReaderView({
                 </p>
               </div>
             ) : (
-              <div className={`relative flex items-stretch justify-center ${showDualSpread ? 'gap-0' : ''}`}>
+              <div data-reader-pages className={`relative flex items-stretch justify-center ${showDualSpread ? 'gap-0' : ''}`}>
                 {/* RIGHT PAGE (First / Current page in Arabic RTL!) */}
                 <div className="relative flex items-center justify-center">
                   <canvas
