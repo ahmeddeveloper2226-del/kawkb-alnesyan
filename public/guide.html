@@ -26,12 +26,11 @@
         box-sizing: border-box;
         gap: 14px;
       }
+      /* Laptop/PC: large, as wide as comfortable reading allows (the page scrolls if taller) */
       .guide {
         display: block;
-        width: auto;
+        width: min(94vw, 1000px);
         height: auto;
-        max-width: min(100%, 864px);
-        max-height: calc(100dvh - 90px);
         border-radius: 14px;
         box-shadow: 0 30px 90px rgba(0, 0, 0, 0.7);
         opacity: 0;
@@ -40,11 +39,16 @@
       .guide.ready {
         opacity: 1;
       }
-      /* Phones: full width, let the page scroll so the text stays readable */
-      @media (max-aspect-ratio: 3/4) {
+      /* Phones: edge to edge, filling the screen */
+      @media (max-width: 760px) {
+        body {
+          padding: 0 0 max(16px, env(safe-area-inset-bottom));
+          justify-content: flex-start;
+        }
         .guide {
-          max-height: none;
-          width: 100%;
+          width: 100vw;
+          border-radius: 0;
+          box-shadow: none;
         }
       }
       .start {
