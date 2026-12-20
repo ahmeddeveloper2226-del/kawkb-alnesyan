@@ -51,6 +51,63 @@
           box-shadow: none;
         }
       }
+      /* ---------- Phone: the guide rebuilt as real text, filling the whole screen ---------- */
+      .m { display: none; }
+      @media (max-width: 760px) {
+        body { padding: 0; gap: 0; justify-content: flex-start; }
+        picture, body > .start { display: none; }
+        .m {
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          gap: 10px;
+          width: 100vw;
+          min-height: 100dvh;
+          box-sizing: border-box;
+          padding: max(18px, env(safe-area-inset-top)) 14px max(18px, env(safe-area-inset-bottom));
+          background: #020306 url('./sky.webp') center top / cover no-repeat;
+          overflow: hidden;
+        }
+        .m::after {
+          content: '';
+          position: absolute;
+          inset: auto 0 0 0;
+          height: 46%;
+          background: url('./guide-moon.webp') center top / cover no-repeat;
+          z-index: 0;
+        }
+        .m > * { position: relative; z-index: 1; }
+        .panel {
+          background: rgba(10, 14, 22, 0.72);
+          border: 1px solid rgba(220, 230, 244, 0.28);
+          border-radius: 16px;
+          box-shadow: inset 0 0 0 4px rgba(10, 14, 22, 0.5), inset 0 0 0 5px rgba(220, 230, 244, 0.12);
+          padding: 14px 14px;
+          line-height: 1.6;
+          font-size: clamp(12.5px, 3.45vw, 15px);
+        }
+        .m h1 {
+          margin: 0 0 6px;
+          text-align: center;
+          font-family: 'Amiri', serif;
+          font-size: clamp(20px, 6vw, 26px);
+          color: #fff;
+        }
+        .m h2 {
+          margin: 0 0 8px;
+          text-align: center;
+          font-size: clamp(16px, 4.6vw, 19px);
+          color: #f3dfb0;
+        }
+        .m p { margin: 0 0 8px; color: #e8ecf2; }
+        .m ol { margin: 6px 0 0; padding-inline-start: 22px; }
+        .m li { margin-bottom: 5px; color: #e8ecf2; }
+        .m b { color: #f3dfb0; }
+        .m .sign { text-align: center; color: #e8c98a; margin: 6px 0 0; }
+        .m .end { text-align: center; color: #e8ecf2; }
+        .m .start { align-self: center; }
+      }
       .start {
         display: inline-block;
         padding: 10px 22px;
@@ -82,5 +139,24 @@
       />
     </picture>
     <a class="start" href="./">ابدأ الرحلة</a>
+    <main class="m" dir="rtl">
+      <section class="panel">
+        <h1>🚀 قبل أن تبدأ رحلتك إلى كوكب النسيان...</h1>
+        <h2>أهلًا بك أيها القارئ!</h2>
+        <p>يسعدنا انضمامك إلينا لخوض هذه الرحلة، ولكن قبل أن تبدأ، إليك بعض التعليمات البسيطة للاستمتاع بتجربتك على الموقع:</p>
+        <ol>
+          <li><b>تسجيل الدخول:</b> يجب عليك تسجيل الدخول أولًا حتى تتمكن من الوصول إلى الرواية وبدء القراءة.</li>
+          <li><b>نريد أن نسمع رأيك!</b> كل 50 صفحة ستظهر لك نافذة تقييم إلزامية، ننتظر فيها رأيك وانطباعك عمّا قرأته. رأيك يهمنا ويساعدنا على تقديم تجربة أفضل لك.</li>
+          <li><b>الموسيقى المصاحبة 🎵</b> ستجد موسيقى تعمل تلقائيًا أثناء القراءة لتضيف أجواءً مميزة إلى رحلتك، ويمكنك إيقافها في أي وقت من خلال زر التحكم بالموسيقى.</li>
+          <li><b>إضاءة الصفحات 💡</b> يمكنك تخصيص تجربة القراءة كما تحب، والتحكم في لون إضاءة الصفحات واختيار اللون الذي يناسب راحتك.</li>
+        </ol>
+      </section>
+      <section class="panel end">
+        <h2>وأخيرًا، لا تنسَ أن تخبرنا برأيك!</h2>
+        <p>ننتظر تقييمك للرواية، وكذلك انطباعك عن تجربة القراءة والموقع. فملاحظاتك واقتراحاتك تعني لنا الكثير، ونسعد بأن تكون جزءًا من تطوير هذه التجربة. نتمنى لك رحلة ممتعة... ولا تنسَ، ليس كل ما تراه على هذا الكوكب هو الحقيقة!</p>
+        <p class="sign">أحمد وسام — مؤلف رواية كوكب النسيان</p>
+      </section>
+      <a class="start" href="./">ابدأ الرحلة</a>
+    </main>
   </body>
 </html>
