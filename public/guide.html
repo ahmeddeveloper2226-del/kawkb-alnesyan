@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#020306" />
+    <meta name="robots" content="noindex" />
+    <title>دليل القارئ — كوكب النسيان</title>
+    <link rel="preload" as="image" href="./guide.webp" type="image/webp" fetchpriority="high" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: #020306;
+        color: #e8ecf2;
+        font-family: 'IBM Plex Sans Arabic', 'Segoe UI', system-ui, sans-serif;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 100dvh;
+        padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+        box-sizing: border-box;
+        gap: 14px;
+      }
+      .guide {
+        display: block;
+        width: auto;
+        height: auto;
+        max-width: min(100%, 864px);
+        max-height: calc(100dvh - 90px);
+        border-radius: 14px;
+        box-shadow: 0 30px 90px rgba(0, 0, 0, 0.7);
+        opacity: 0;
+        transition: opacity 0.5s ease-out;
+      }
+      .guide.ready {
+        opacity: 1;
+      }
+      /* Phones: full width, let the page scroll so the text stays readable */
+      @media (max-aspect-ratio: 3/4) {
+        .guide {
+          max-height: none;
+          width: 100%;
+        }
+      }
+      .start {
+        display: inline-block;
+        padding: 10px 22px;
+        border-radius: 10px;
+        color: #fff;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 600;
+        /* deeper burnt orange: white text stays readable (≥4.5:1) */
+        background: linear-gradient(180deg, #c94a1f 0%, #b23f17 100%);
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+      }
+      .start:hover {
+        filter: brightness(1.06);
+      }
+    </style>
+  </head>
+  <body>
+    <picture>
+      <source srcset="./guide.webp" type="image/webp" />
+      <img
+        class="guide"
+        src="./guide.jpg"
+        width="864"
+        height="1152"
+        decoding="async"
+        onload="this.classList.add('ready')"
+        alt="قبل أن تبدأ رحلتك إلى كوكب النسيان: أهلًا بك أيها القارئ. ١- تسجيل الدخول: يجب عليك تسجيل الدخول أولًا حتى تتمكن من الوصول إلى الرواية وبدء القراءة. ٢- نريد أن نسمع رأيك: كل 50 صفحة ستظهر لك نافذة تقييم إلزامية. ٣- الموسيقى المصاحبة: ستجد موسيقى تعمل تلقائيًا أثناء القراءة، ويمكنك إيقافها في أي وقت. ٤- إضاءة الصفحات: يمكنك التحكم في لون إضاءة الصفحات. وأخيرًا، لا تنس أن تخبرنا برأيك! — أحمد وسام، مؤلف رواية كوكب النسيان"
+      />
+    </picture>
+    <a class="start" href="./">ابدأ الرحلة</a>
+  </body>
+</html>
