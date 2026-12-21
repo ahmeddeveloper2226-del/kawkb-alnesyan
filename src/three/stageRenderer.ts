@@ -178,7 +178,7 @@ function create(): StageRenderer {
       lowPower = low;
       // Reading = text on the 3D pages: render sharper (the scene idles at ~30 fps meanwhile).
       const target = low
-        ? Math.min(window.devicePixelRatio || 1, isPhone ? 2.5 : 2)
+        ? Math.min(window.devicePixelRatio || 1, isPhone ? 2 : 1.5)
         : Math.min(window.devicePixelRatio || 1, maxDpr);
       if (target !== pixelRatio) {
         pixelRatio = target;
