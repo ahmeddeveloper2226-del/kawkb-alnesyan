@@ -170,7 +170,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
         alpha = 0.0;
         if (rho < RI * 0.8 || rho > RO) return vec3(0.0);
         float phi = atan(e.y, e.x);
-        float spin = uTime * 0.32 / pow(rho, 1.5); // Keplerian: inner gas turns faster
+        float spin = uTime * 0.06 / pow(rho, 1.5); // slow, steady rotation (no churning)
         vec2 ring = vec2(cos(phi + spin), sin(phi + spin)); // seamless around the hole
         // warp the radius so streaks curl and braid instead of forming perfect rings
         float warp = (fbm2(ring * 2.2 + vec2(rho * 0.6, 5.0)) - 0.5) * 0.9;
@@ -200,13 +200,9 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
         float r = length(q);
         const float thetaE = 2.4;
 
-        // --- gravitationally lensed background ---
-        vec2 beta = q - thetaE * thetaE * q / max(r * r, 1e-4);
-        vec2 betaS = vec2(ct * beta.x - st * beta.y, st * beta.x + ct * beta.y); // back to screen
+        // --- calm background: the stars and Milky Way around the hole are NOT warped ---
         float outside = smoothstep(0.985, 1.015, r);
-        vec3 sky = skyAt(uBH + betaS * uRs);
-        float mag = 1.0 + 0.5 * exp(-pow((r - thetaE) / 0.45, 2.0));
-        vec3 col = (sky + brightStars(uBH + betaS * uRs)) * mag * outside;
+        vec3 col = (skyAt(px) + brightStars(px)) * outside;
 
         // --- far side of the disk, bent over (and under) the shadow by the lens ---
         // Far-side light is fully bent close to the hole (the bright arc hugging the shadow) and
@@ -230,12 +226,12 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
         vec3 em = vec3(0.0);
         em += vec3(1.0, 0.93, 0.82) * exp(-pow((r - 1.025) / 0.012, 2.0)) * 1.9;
         em += vec3(1.0, 0.78, 0.5) * exp(-pow((r - 1.07) / 0.035, 2.0)) * 0.25;
-        em += vec3(1.0, 0.6, 0.3) * 0.12 * exp(-(r - 1.0) * 0.38) * outside;
-        em += vec3(0.95, 0.55, 0.28) * 0.06 * exp(-(r - 1.0) * 0.1) * outside; // wide haze
+        em += vec3(1.0, 0.6, 0.3) * 0.1 * exp(-(r - 1.0) * 0.7) * outside; // soft glow close to the hole only
+
         // diffuse light scattered through the whole disk (fills the gaps between bright streaks)
         float rhoG = length(vec2(q.x, q.y / K));
         em += vec3(1.0, 0.66, 0.36) * 0.22 * exp(-max(rhoG - 1.6, 0.0) * 0.42) * smoothstep(1.0, 1.5, r) * smoothstep(9.0, 4.0, rhoG);
-        em += vec3(1.0, 0.62, 0.32) * 0.1 * exp(-abs(q.y) / 0.9) * exp(-max(abs(q.x) - 2.0, 0.0) * 0.25) * outside;
+
         // both halves composite the same way (no seam where they meet)
         col = col * (1.0 - aF * 0.9) + far;
         col = col * (1.0 - aN * 0.9) + near;
@@ -341,7 +337,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
       // The sky, disk and stars change slowly: redraw the expensive pass every other frame and
       // reuse the last image in between (the cheap blit still draws every frame).
       skyFrame++;
-      if (skyFrame > 2 && skyFrame % 2 === 0) return;
+      if (skyFrame > 2 && skyFrame % 3 !== 0) return; // ~20 redraws/s; it moves very slowly
       const prev = renderer.getRenderTarget();
       renderer.setRenderTarget(rt);
       renderer.render(skyScene, orthoCam);

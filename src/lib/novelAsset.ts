@@ -8,7 +8,7 @@ let bytesPromise: Promise<ArrayBuffer> | null = null;
 export function prefetchNovel(): Promise<ArrayBuffer> {
   if (!bytesPromise) {
     const init: RequestInit & { priority?: string } = { priority: 'low' };
-    bytesPromise = fetch(`${import.meta.env.BASE_URL}book/novel.bin`, init).then((res) => {
+    bytesPromise = fetch(`${import.meta.env.BASE_URL}book/novel.bin?v=${__BUILD_ID__}`, init).then((res) => {
       if (!res.ok) throw new Error('novel missing');
       return res.arrayBuffer();
     });

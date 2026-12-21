@@ -9,7 +9,7 @@
  */
 export type MusicTrack = 'ambient' | 'theme';
 
-const THEME_URL = `${import.meta.env.BASE_URL}audio/theme.mp3`;
+const THEME_URL = `${import.meta.env.BASE_URL}audio/theme.mp3?v=${__BUILD_ID__}`;
 const PREF_KEY = 'kawkab-music';
 const THEME_VOLUME = 0.5;
 const AMBIENT_VOLUME = 0.42;

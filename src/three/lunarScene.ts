@@ -61,7 +61,7 @@ function easeInOutCubic(t: number): number {
 }
 
 /** Inject the terminator darkening into a standard material (works with instancing). */
-function addTerminator(mat: THREE.MeshStandardMaterial) {
+function addTerminator(mat: THREE.Material) {
   const n = new THREE.Vector2(-TERM_DIR.y, TERM_DIR.x);
   if (n.dot(new THREE.Vector2(LAND.x - TERM_P.x, LAND.z - TERM_P.y)) < 0) n.negate();
   mat.onBeforeCompile = (shader) => {
@@ -198,13 +198,8 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   const sun = new THREE.DirectionalLight(0xfff0d8, 3.6);
   sun.position.set(LAND.x - 54, 9, LAND.z + 8); // low grazing sun: long shadows, ripples pop
   sun.target.position.copy(LAND);
-  sun.castShadow = true;
-  // Only the ship casts shadows on the flat plain: a small, tight shadow map is enough.
-  const shadowSize = 1024;
-  sun.shadow.mapSize.set(shadowSize, shadowSize);
-  Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 10, bottom: -10, near: 20, far: 90 });
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.04;
+  // No real-time shadow map (it re-drew the scene from the sun every frame and made every sand
+  // pixel sample it). The ship's shadow is a soft painted shape that follows it (see shipShadow).
   scene.add(sun, sun.target);
   scene.add(new THREE.HemisphereLight(0x5a6680, 0x3a2c18, 0.28));
 
@@ -267,18 +262,15 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
       t.anisotropy = stage.maxAnisotropy;
       t.needsUpdate = true;
     }
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshLambertMaterial({
       map,
       normalMap,
       normalScale: new THREE.Vector2(0.95, 0.95),
       vertexColors: true,
-      roughness: 0.95,
-      metalness: 0,
-      envMapIntensity: 0,
     });
     addTerminator(mat);
     const terrain = new THREE.Mesh(geo, mat);
-    terrain.receiveShadow = true;
+    terrain.receiveShadow = false;
     scene.add(terrain);
 
     const rockGeo = new THREE.IcosahedronGeometry(1, 1);
@@ -291,10 +283,8 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
       p.setXYZ(i, v.x, v.y, v.z);
     }
     rockGeo.computeVertexNormals();
-    const rockMat = new THREE.MeshStandardMaterial({
+    const rockMat = new THREE.MeshLambertMaterial({
       color: 0x9a7a4a,
-      roughness: 0.92,
-      envMapIntensity: 0,
       normalMap,
       normalScale: new THREE.Vector2(0.7, 0.7),
     });
@@ -345,6 +335,38 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   scene.add(decal);
   disposables.push(decalTex, decalMat, decal.geometry);
 
+  // ---------- ship shadow: soft painted shape cast away from the low sun ----------
+  const shCanvas = document.createElement('canvas');
+  shCanvas.width = 256;
+  shCanvas.height = 128;
+  {
+    const ctx = shCanvas.getContext('2d')!;
+    const g = ctx.createRadialGradient(128, 64, 0, 128, 64, 128);
+    g.addColorStop(0, 'rgba(0,0,0,0.78)');
+    g.addColorStop(0.45, 'rgba(0,0,0,0.55)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.save();
+    ctx.scale(1, 0.5);
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.restore();
+  }
+  const shTex = new THREE.CanvasTexture(shCanvas);
+  const shMat = new THREE.MeshBasicMaterial({
+    map: shTex,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+  });
+  const shipShadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shMat);
+  shipShadow.rotation.x = -Math.PI / 2;
+  scene.add(shipShadow);
+  disposables.push(shTex, shMat, shipShadow.geometry);
+  // direction the shadow falls (away from the sun, along the ground)
+  const sunAway = new THREE.Vector2(LAND.x - (LAND.x - 54), LAND.z - (LAND.z + 8)).normalize();
+
   // ---------- ship ----------
   const shipRoot = new THREE.Group();
   const shipBody = new THREE.Group();
@@ -392,7 +414,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
       model.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh) return;
-        mesh.castShadow = true;
+        mesh.castShadow = false;
         mesh.receiveShadow = false;
         const mat = mesh.material as THREE.MeshStandardMaterial;
         if (!mat) return;
@@ -692,6 +714,8 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   let terrainReadyAt = 0;
   let revealed = false;
   let smoothRun = 0;
+  const probe: number[] = [];
+  let degraded = false;
   const createdAt = performance.now();
 
   let pointerX = 0;
@@ -717,6 +741,21 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     framesDrawn++;
     if (!revealed) {
       smoothRun = realDt < 0.034 ? smoothRun + 1 : 0; // consecutive frames under ~34 ms
+      // Hidden speed test: if this device can't hold a smooth frame rate, lower the resolution
+      // BEFORE anything is shown (weak laptop GPUs / phones), then keep measuring.
+      if (modelLoaded) {
+        probe.push(realDt);
+        if (probe.length > 24) probe.shift();
+        if (!degraded && probe.length >= 18) {
+          const sorted = [...probe].sort((a, b) => a - b);
+          if (sorted[Math.floor(sorted.length / 2)] > 0.022) {
+            degraded = true;
+            stage.degrade();
+            smoothRun = 0;
+            probe.length = 0;
+          }
+        }
+      }
       const waited = performance.now() - createdAt;
       const ready = modelLoaded && framesDrawn > 8 && smoothRun >= 12;
       // never wait forever: on a slow device / network reveal anyway (ship flies when it arrives)
@@ -752,14 +791,23 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
           landedNotified = true;
           opts.onLanded?.();
         }
-        // Ship at rest: stop re-rendering the shadow map every frame.
-        if (!shadowsFrozen && k > 2) {
-          shadowsFrozen = true;
-          renderer.shadowMap.autoUpdate = false;
-          renderer.shadowMap.needsUpdate = true;
-        }
       } else {
         touchdownFired = false;
+      }
+      // painted shadow: long and soft (low sun), slides away and fades as the ship climbs
+      {
+        const alt = Math.max(0, state.alt);
+        const reach = Math.min(alt * 1.8, 40);
+        shipShadow.position.set(
+          state.pos.x + sunAway.x * (4 + reach),
+          groundY + 0.04,
+          state.pos.z + sunAway.y * (4 + reach)
+        );
+        const yaw = new THREE.Euler().setFromQuaternion(state.quat, 'YXZ').y;
+        shipShadow.rotation.z = yaw;
+        const spread = 1 + alt * 0.05;
+        shipShadow.scale.set(17 * spread, 9 * spread, 1);
+        shMat.opacity = 0.62 * Math.max(0, 1 - alt / 28);
       }
       shipBody.position.y = compress;
       shipBody.rotation.x = rock;
@@ -829,7 +877,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     }
     camera.position.copy(camPos);
     camera.lookAt(camLook);
-    sky.update(time, smPx, smPy, readBlend);
+    sky.update(time, 0, 0, readBlend); // no pointer parallax on the sky: it only redraws ~20×/s
     sky.prepass(renderer);
     return true;
   };
@@ -859,7 +907,6 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     touchdownFired = false;
     for (let i = 0; i < DUST_MAX; i++) dPos[i * 3 + 1] = -999;
     shadowsFrozen = false;
-    renderer.shadowMap.autoUpdate = true;
   };
 
   return {

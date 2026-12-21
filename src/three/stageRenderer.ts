@@ -26,6 +26,8 @@ export interface StageRenderer {
   setLowPower: (low: boolean) => void;
   /** Temporarily render every frame (page flips, camera moves) even in low-power mode. */
   boost: (ms: number) => void;
+  /** Weak device detected: lower the resolution ceiling for the rest of the visit. */
+  degrade: () => void;
   size: () => { w: number; h: number };
 }
 
@@ -65,14 +67,12 @@ function create(): StageRenderer {
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.shadowMap.autoUpdate = true;
+  renderer.shadowMap.enabled = false; // painted shadows instead: no extra shadow pass per frame
 
   // Resolution caps tuned for smoothness over sharpness (the scene is soft & cinematic anyway).
   // Phones get the same scene but a higher pixel ratio: their screens are small and viewed up
   // close, so a low ratio looked blurry. Adaptive scaling below keeps the frame rate smooth.
-  const maxDpr = isPhone ? 2 : 1.25;
+  let maxDpr = isPhone ? 2 : 1.25;
   // Phones start at 1.5 and climb towards 2 only if frames stay fast.
   let pixelRatio = Math.min(window.devicePixelRatio || 1, isPhone ? 1.5 : maxDpr);
   renderer.setPixelRatio(pixelRatio);
@@ -178,10 +178,19 @@ function create(): StageRenderer {
       lowPower = low;
       // Reading = text on the 3D pages: render sharper (the scene idles at ~30 fps meanwhile).
       const target = low
-        ? Math.min(window.devicePixelRatio || 1, isPhone ? 2 : 1.5)
+        ? Math.min(window.devicePixelRatio || 1, isPhone ? 2 : 1.5, maxDpr + 0.25)
         : Math.min(window.devicePixelRatio || 1, maxDpr);
       if (target !== pixelRatio) {
         pixelRatio = target;
+        renderer.setPixelRatio(pixelRatio);
+        renderer.setSize(w, h, false);
+        layers.forEach((l) => l.resize?.(w, h));
+      }
+    },
+    degrade: () => {
+      maxDpr = isPhone ? 1.25 : 1;
+      if (pixelRatio > maxDpr) {
+        pixelRatio = maxDpr;
         renderer.setPixelRatio(pixelRatio);
         renderer.setSize(w, h, false);
         layers.forEach((l) => l.resize?.(w, h));

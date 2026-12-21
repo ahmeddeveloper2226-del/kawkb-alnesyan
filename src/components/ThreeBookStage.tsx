@@ -968,7 +968,7 @@ export function ThreeBookStage({
     {
       const base = import.meta.env.BASE_URL;
       const load = (file: string, mat: THREE.MeshStandardMaterial) =>
-        texLoader.load(`${base}book/${file}`, (tex) => {
+        texLoader.load(`${base}book/${file}?v=${__BUILD_ID__}`, (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = maxAniso;
           disposables.push(tex);

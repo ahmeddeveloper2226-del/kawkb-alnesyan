@@ -8,11 +8,11 @@ export function isPhoneLike(): boolean {
 }
 
 export function shipModelUrl(): string {
-  return `${import.meta.env.BASE_URL}models/ship.glb`;
+  return `${import.meta.env.BASE_URL}models/ship.glb?v=${__BUILD_ID__}`;
 }
 
 export function skyUrl(): string {
-  return `${import.meta.env.BASE_URL}sky.webp`;
+  return `${import.meta.env.BASE_URL}sky.webp?v=${__BUILD_ID__}`;
 }
 
 /**
