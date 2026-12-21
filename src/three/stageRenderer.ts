@@ -56,9 +56,22 @@ function create(): StageRenderer {
   const isPhone = isPhoneLike();
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
+  // Built-in laptop graphics (and phones, whose high-density screens hide jaggies anyway) can't
+  // afford multisampling at full resolution: skip it there.
+  let gpuName = '';
+  try {
+    const probe = document.createElement('canvas').getContext('webgl');
+    const ext = probe?.getExtension('WEBGL_debug_renderer_info');
+    if (probe && ext) gpuName = String(probe.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+    probe?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch {
+    // unknown GPU: keep defaults
+  }
+  const weakGpu =
+    isPhone || /intel|uhd|iris|radeon\(tm\) graphics|vega \d|mali|adreno|powervr|apple gpu|swiftshader|llvmpipe|basic render/i.test(gpuName);
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: !weakGpu,
     alpha: true,
     powerPreference: 'high-performance',
     stencil: false,
