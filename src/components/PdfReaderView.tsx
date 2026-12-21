@@ -10,11 +10,12 @@ import {
   Sparkles,
   Volume2,
   VolumeX,
-  ZoomIn,
-  ZoomOut,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { getRenderedPage, paintPage, PAPER_TONE, prerenderPages, type PdfDocumentHandle } from '../lib/pdfEngine';
 import type { ChapterDefinition, PaperTint } from '../lib/types';
+import { gateIndexForPage } from '../lib/novelContent';
 import { useViewMode } from '../lib/viewMode';
 import { publishSpread, publishTint, useBook3dActive } from '../lib/readerBridge';
 
@@ -39,6 +40,9 @@ interface PdfReaderViewProps {
   onReplayIntro: () => void;
   onOpenCommunity: (chapterId: string) => void;
   onNextChapterFlip: (chapter: ChapterDefinition) => void;
+  /** Full-screen reading (Chrome-PDF 'present' on laptops, full-screen page on phones). */
+  present: boolean;
+  onTogglePresent: (on: boolean) => void;
 }
 
 export function PdfReaderView({
@@ -62,6 +66,8 @@ export function PdfReaderView({
   onReplayIntro,
   onOpenCommunity,
   onNextChapterFlip,
+  present,
+  onTogglePresent,
 }: PdfReaderViewProps) {
   const rightCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const leftCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -101,8 +107,12 @@ export function PdfReaderView({
   // only when the next page exists and stays within the SAME chapter!
   const rightPageNum = currentPage;
   const candidateLeft = currentPage + 1;
+  // A spread never shows a page from a 50-page section that still needs a rating.
   const showDualSpread =
-    isDesktop && candidateLeft <= totalPages && candidateLeft <= currentChapter.endPage;
+    !present &&
+    candidateLeft <= totalPages &&
+    candidateLeft <= currentChapter.endPage &&
+    gateIndexForPage(candidateLeft) === gateIndexForPage(currentPage);
   const leftPageNum = showDualSpread ? candidateLeft : null;
   const highestVisiblePage = leftPageNum ?? rightPageNum;
 
@@ -126,7 +136,7 @@ export function PdfReaderView({
       const first = await pdfDoc.getPage(Math.max(1, Math.min(pdfDoc.numPages, rightPageNum)));
       const vp = first.getViewport({ scale: 1 });
       const cols = showDualSpread ? 2 : 1;
-      const framePad = isDesktop ? 28 : 16; // book frame padding + deckled edges
+      const framePad = present ? 4 : isDesktop ? 28 : 12; // book frame padding + deckled edges
       const fitW = (area.w - framePad * 2) / (vp.width * cols);
       const fitH = (area.h - framePad * 2) / vp.height;
       const scale = Math.max(0.3, Math.min(fitW, fitH)) * zoom;
@@ -186,7 +196,8 @@ export function PdfReaderView({
   };
 
   const isAtChapterEnd = highestVisiblePage >= currentChapter.endPage;
-  const isNextChapterLocked = nextChapter ? nextChapter.order > unlockedChapterOrder : false;
+  // locked = the next chapter starts in a 50-page section that still needs a rating
+  const isNextChapterLocked = nextChapter ? gateIndexForPage(nextChapter.startPage) > unlockedChapterOrder : false;
 
   const handleNext = () => {
     if (isAtChapterEnd) {
@@ -248,15 +259,17 @@ export function PdfReaderView({
 
   // Footprint of the page(s) before the PDF is open (A5 pages: 0.705 width/height).
   const placeholderSize = (() => {
-    const cols = isDesktop ? 2 : 1;
-    const pad = isDesktop ? 28 : 16;
+    const cols = present ? 1 : 2;
+    const pad = present ? 4 : isDesktop ? 28 : 12;
     const s = Math.max(0.3, Math.min((area.w - pad * 2) / (0.705 * cols), area.h - pad * 2));
     return { width: Math.round(0.705 * cols * s), height: Math.round(s) };
   })();
 
   // Everything fits in one screen: header above, dock below, the page(s) scale into the rest.
-  const topPad = `calc(env(safe-area-inset-top) + ${isDesktop ? 76 : 104}px)`;
-  const dockSpace = dockOpen ? (isDesktop ? 92 : 104) : 46;
+  const topPad = present
+    ? 'env(safe-area-inset-top)'
+    : `calc(env(safe-area-inset-top) + ${isDesktop ? 76 : 104}px)`;
+  const dockSpace = present ? 0 : dockOpen ? (isDesktop ? 92 : 104) : 46;
   const bottomPad = `calc(env(safe-area-inset-bottom) + ${dockSpace}px)`;
 
   // Swipe to turn pages on touch screens (RTL book: dragging to the right reveals the next page).
@@ -279,15 +292,46 @@ export function PdfReaderView({
     }
   };
 
+  // ---- full-screen reading (present) ----
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const hideTimer = useRef(0);
+  const pokeControls = () => {
+    setControlsVisible(true);
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setControlsVisible(false), 2600);
+  };
+  useEffect(() => {
+    if (!present) return;
+    pokeControls();
+    const onFs = () => {
+      if (!document.fullscreenElement) onTogglePresent(false); // Esc / system exit
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs);
+      window.clearTimeout(hideTimer.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [present]);
+  /** In present mode a tap turns the page: left half = next (RTL book), right half = previous. */
+  const onPresentTap = (e: React.MouseEvent) => {
+    if (!present) return;
+    pokeControls();
+    const x = e.clientX / window.innerWidth;
+    if (x < 0.35) handleNext();
+    else if (x > 0.65) handlePrev();
+  };
+
   return (
     <section
       className={`reader-shell fixed inset-x-0 top-0 z-10 flex flex-col items-center ${isDesktop ? 'px-6' : 'px-3 reader-mobile-column'}`}
       style={{ paddingTop: topPad, paddingBottom: bottomPad, height: '100dvh' }}
+      onMouseMove={present ? pokeControls : undefined}
       aria-label="قارئ PDF المدمج"
       onContextMenu={(e) => e.preventDefault()}
     >
       {/* Clean unboxed chapter context bar above the open hardcover spread */}
-      <div className="w-full max-w-[1100px] flex items-center justify-between gap-3 mb-2 text-xs text-[#C6D0E0] shrink-0">
+      <div className={`w-full max-w-[1100px] flex items-center justify-between gap-3 mb-2 text-xs text-[#C6D0E0] shrink-0 ${present ? 'hidden' : ''}`}>
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-[#E85D2A] font-semibold whitespace-nowrap">
             الفصل {currentChapter.order}
@@ -310,7 +354,7 @@ export function PdfReaderView({
       </div>
 
       {/* Hairline progress line */}
-      <div className="w-full max-w-[1100px] h-[2px] bg-white/10 rounded-full overflow-hidden mb-3 shrink-0">
+      <div className={`w-full max-w-[1100px] h-[2px] bg-white/10 rounded-full overflow-hidden mb-3 shrink-0 ${present ? 'hidden' : ''}`}>
         <div
           className="h-full bg-gradient-to-l from-[#E85D2A] to-[#F39368] transition-all duration-300"
           style={{ width: `${chapterProgress}%` }}
@@ -323,6 +367,7 @@ export function PdfReaderView({
         className="relative w-full max-w-[1400px] flex-1 min-h-0 flex items-center justify-center touch-pan-y"
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
+        onClick={onPresentTap}
       >
         <div
           className={`relative rounded-lg p-2 sm:p-3 max-h-full max-w-full flex transition-colors duration-300 ${
@@ -562,9 +607,30 @@ export function PdfReaderView({
         </div>
       )}
 
+      {/* Present mode: minimal controls that fade away while reading */}
+      {present && (
+        <div
+          className={`present-controls fixed left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 px-2 py-1.5 rounded-full bg-[#0B0F17]/80 border border-white/15 transition-opacity duration-500 ${controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+          style={{ bottom: 'calc(env(safe-area-inset-bottom) + 14px)' }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button type="button" onClick={handlePrev} disabled={currentPage <= 1} aria-label="الصفحة السابقة" className="p-2 rounded-full text-white disabled:opacity-30 cursor-pointer">
+            <ChevronRight className="w-4 h-4" />
+          </button>
+          <span className="text-xs text-[#D6DEEC] tabular-nums px-1">{rightPageNum} / {totalPages}</span>
+          <button type="button" onClick={handleNext} aria-label="الصفحة التالية" className="p-2 rounded-full text-white cursor-pointer">
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <div className="w-[1px] h-4 bg-white/15 mx-1" />
+          <button type="button" onClick={() => onTogglePresent(false)} aria-label="الخروج من ملء الشاشة" className="p-2 rounded-full text-white cursor-pointer">
+            <Minimize2 className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Collapsible Unified Bottom Dock */}
       <div
-        className="fixed left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 max-w-[95vw]"
+        className={`fixed left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 max-w-[95vw] ${present ? 'hidden' : ''}`}
         style={{ bottom: 'calc(env(safe-area-inset-bottom) + 12px)' }}
       >
         <button
@@ -619,22 +685,13 @@ export function PdfReaderView({
 
             <button
               type="button"
-              onClick={() => onChangeZoom(Math.max(0.75, Number((zoom - 0.15).toFixed(2))))}
-              title="تصغير"
-              className="p-1.5 sm:p-2 rounded-lg text-[#CBD4E3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              onClick={() => onTogglePresent(true)}
+              title="ملء الشاشة"
+              aria-label="قراءة بملء الشاشة"
+              className="p-1.5 sm:p-2 rounded-lg text-[#CBD4E3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 flex items-center gap-1.5"
             >
-              <ZoomOut className="w-4 h-4" />
-            </button>
-            <span className="hidden sm:inline text-[11px] text-[#94A0B4] tabular-nums w-10 text-center shrink-0">
-              {Math.round(zoom * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() => onChangeZoom(Math.min(1.75, Number((zoom + 0.15).toFixed(2))))}
-              title="تكبير"
-              className="p-1.5 sm:p-2 rounded-lg text-[#CBD4E3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-            >
-              <ZoomIn className="w-4 h-4" />
+              <Maximize2 className="w-4 h-4" />
+              <span className="hidden sm:inline text-[11px]">ملء الشاشة</span>
             </button>
 
             <div className="w-[1px] h-5 bg-white/12 sm:mx-0.5 shrink-0" />

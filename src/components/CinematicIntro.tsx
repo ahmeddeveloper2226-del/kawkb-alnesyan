@@ -2,6 +2,8 @@ import { NOVEL_META } from '../lib/novelContent';
 
 interface CinematicIntroProps {
   onSkip: () => void;
+  /** The 3D scene has faded in: the title may leave (it holds on screen until then). */
+  leaving?: boolean;
 }
 
 /**
@@ -9,7 +11,7 @@ interface CinematicIntroProps {
  * Uses crisp solid-lit silver-white typography + soft atmospheric glow
  * (never background-clip: text or 3D mirroring that can invert Arabic glyphs).
  */
-export function CinematicIntro({ onSkip }: CinematicIntroProps) {
+export function CinematicIntro({ onSkip, leaving = false }: CinematicIntroProps) {
   return (
     <div
       dir="rtl"
@@ -27,7 +29,7 @@ export function CinematicIntro({ onSkip }: CinematicIntroProps) {
         }}
       />
 
-      <div className="relative z-10 flex flex-col items-center">
+      <div className={`relative z-10 flex flex-col items-center intro-title-block ${leaving ? 'is-leaving' : ''}`}>
         <p className="anim-kicker-fade text-sm md:text-lg text-[#D6DEEC] font-medium mb-2 tracking-wide">
           {NOVEL_META.kicker}
         </p>

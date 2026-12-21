@@ -10,7 +10,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PdfReaderView } from './components/PdfReaderView';
 import { ThreeBookStage } from './components/ThreeBookStage';
 import { audioEngine } from './lib/audioEngine';
-import { musicPreference, setMusic, startMusicSoon } from './lib/music';
+import { musicPreference, setMusic, setMusicTrack, startMusicSoon } from './lib/music';
 import {
   onAuthChange,
   preloadBackendWhenIdle,
@@ -33,7 +33,7 @@ import {
   loadCachedOfficialPdf,
   saveCachedOfficialPdf,
 } from './lib/localPdfStore';
-import { DEFAULT_CHAPTERS, NOVEL_META } from './lib/novelContent';
+import { DEFAULT_CHAPTERS, gateIndexForPage, gateSegment, NOVEL_META } from './lib/novelContent';
 import {
   destroyPdfDocument,
   loadPdfFromBytes,
@@ -67,6 +67,15 @@ function KawkabApp() {
 
   // The book sequence waits for the ship to touch down (no loading screen at all)
   const waitingForLandingRef = useRef(false);
+  // The title holds until the 3D scene is revealed, then leaves ~1.5 s later (ship already flying).
+  const [sceneRevealed, setSceneRevealed] = useState(false);
+  const [titleLeaving, setTitleLeaving] = useState(false);
+  useEffect(() => {
+    setTitleLeaving(false); // replaying the intro brings the title back
+    if (!sceneRevealed) return;
+    const id = window.setTimeout(() => setTitleLeaving(true), 1500);
+    return () => window.clearTimeout(id);
+  }, [sceneRevealed, introRun]);
   const { isDesktop, mode: viewMode } = useViewMode();
 
   // Auth & Firebase state
@@ -96,6 +105,32 @@ function KawkabApp() {
     return saved === 'sepia' || saved === 'night' || saved === 'paper' ? saved : 'paper';
   });
   const [audioEnabled, setAudioEnabled] = useState(() => musicPreference());
+
+  // Full-screen reading ("present"): browser full screen where allowed, all chrome hidden, one page
+  // filling the screen. Phones without the Fullscreen API still get the full-screen layout.
+  const [present, setPresent] = useState(false);
+  const togglePresent = useCallback((on: boolean) => {
+    setPresent(on);
+    const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> };
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
+    try {
+      if (on && !document.fullscreenElement) {
+        const req = el.requestFullscreen?.bind(el) ?? el.webkitRequestFullscreen?.bind(el);
+        void req?.({ navigationUI: 'hide' } as FullscreenOptions)?.catch?.(() => {});
+      } else if (!on && document.fullscreenElement) {
+        void (document.exitFullscreen?.() ?? doc.webkitExitFullscreen?.())?.catch?.(() => {});
+      }
+    } catch {
+      // full screen not allowed: the layout still switches
+    }
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && present) togglePresent(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [present, togglePresent]);
 
   // Interstellar score in the background (+ page-turn sounds) unless the reader muted it.
   useEffect(() => {
@@ -193,6 +228,16 @@ function KawkabApp() {
   }, [isAdminRoute]);
 
   useEffect(() => () => clearChoreographyTimers(), [clearChoreographyTimers]);
+
+  // Music follows the story: the original ambient score until the journey to the planet, then
+  // the orchestral theme from the chapter "الرحلة إلى كوكب النسيان" onward.
+  const journeyStartPage = useMemo(
+    () => chapters.find((c) => c.title.includes('الرحلة إلى كوكب النسيان'))?.startPage ?? 195,
+    [chapters]
+  );
+  useEffect(() => {
+    setMusicTrack(currentPage >= journeyStartPage ? 'theme' : 'ambient');
+  }, [currentPage, journeyStartPage]);
 
   const backendKickedRef = useRef(false);
   useEffect(() => {
@@ -384,6 +429,12 @@ function KawkabApp() {
 
   const performChapterFlipTransition = useCallback(
     async (targetChapter: ChapterDefinition) => {
+      if (gateIndexForPage(targetChapter.startPage) > unlockedChapterOrder) {
+        setGateChapter(gateSegment(unlockedChapterOrder, totalPages));
+        setGateError(null);
+        setStage('chapter_gate');
+        return;
+      }
       clearChoreographyTimers();
       setFlipTargetChapter(targetChapter);
 
@@ -435,11 +486,10 @@ function KawkabApp() {
     (targetPage: number) => {
       if (!pdfDoc) return; // the novel is still opening: never move to pages we can't show
       const clamped = Math.max(1, Math.min(totalPages, targetPage));
-      const targetChapter = chapters.find(
-        (c) => clamped >= c.startPage && clamped <= c.endPage
-      );
-      if (targetChapter && targetChapter.order > unlockedChapterOrder) {
-        setGateChapter(currentChapter);
+      // Rating gate every 50 pages: moving into a section not yet unlocked asks for a rating of
+      // the 50 pages just read.
+      if (gateIndexForPage(clamped) > unlockedChapterOrder) {
+        setGateChapter(gateSegment(unlockedChapterOrder, totalPages));
         setGateError(null);
         setStage('chapter_gate');
         return;
@@ -478,12 +528,10 @@ function KawkabApp() {
     setGateSubmitting(true);
     setGateError(null);
 
-    const idx = chapters.findIndex((c) => c.id === gateChapter.id);
-    const upcoming = idx >= 0 && idx < chapters.length - 1 ? chapters[idx + 1] : null;
-    const nextUnlock = upcoming
-      ? Math.max(unlockedChapterOrder, upcoming.order)
-      : unlockedChapterOrder;
-    const nextStartPage = upcoming ? upcoming.startPage : currentPage;
+    // gateChapter is a 50-page section: rating it unlocks the next section.
+    const hasNext = gateChapter.endPage < totalPages;
+    const nextUnlock = hasNext ? Math.max(unlockedChapterOrder, gateChapter.order + 1) : unlockedChapterOrder;
+    const nextStartPage = hasNext ? gateChapter.endPage + 1 : currentPage;
 
     try {
       const savedReview = await submitChapterReviewAndUnlock(user, {
@@ -507,9 +555,10 @@ function KawkabApp() {
       setGateChapter(null);
       audioEngine.playUnlockChime();
 
-      if (upcoming) {
-        showToast(`تم فتح الفصل ${upcoming.order}: ${upcoming.title}`);
-        void performChapterFlipTransition(upcoming);
+      if (hasNext) {
+        showToast(`شكرًا لتقييمك! تم فتح الصفحات ${nextStartPage}–${Math.min(totalPages, nextStartPage + 49)}.`);
+        setStage('reading');
+        setCurrentPage(nextStartPage); // the 3D book turns to the next page
       } else {
         setStage('reading');
         showToast('شكرًا لمشاركتك تقييمك الختامي لرواية كوكب النسيان.');
@@ -588,13 +637,17 @@ function KawkabApp() {
           startMusicSoon(0);
           window.setTimeout(runBookSequence, 150);
         }}
-        onUnavailable={() => runBookSequence()}
+        onUnavailable={() => {
+          setSceneRevealed(true);
+          runBookSequence();
+        }}
+        onRevealed={() => setSceneRevealed(true)}
       />
 
       {/* Clean 3-Zone Top Bar — Public PDF Upload Tab Completely Removed! */}
       <header
         className={`app-header fixed top-0 inset-x-0 z-40 h-16 px-4 sm:px-8 flex items-center justify-between gap-4 sm:gap-8 transition-[opacity,transform] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          !isAdminRoute && stage === 'intro'
+          (!isAdminRoute && stage === 'intro') || present
             ? 'opacity-0 -translate-y-3 pointer-events-none'
             : 'opacity-100 translate-y-0'
         }`}
@@ -727,7 +780,7 @@ function KawkabApp() {
       ) : (
         <>
           {/* Mobile quick links */}
-          {stage === 'reading' && !isDesktop && (
+          {stage === 'reading' && !isDesktop && !present && (
             <div className="mobile-subnav fixed top-16 inset-x-0 z-30 flex items-center justify-center gap-7 py-2 text-[11px] text-[#C6D0E0]">
               <button
                 type="button"
@@ -757,6 +810,7 @@ function KawkabApp() {
           {stage === 'intro' && (
             <CinematicIntro
               onSkip={skipToReading}
+              leaving={titleLeaving}
             />
           )}
 
@@ -798,8 +852,9 @@ function KawkabApp() {
                 audioEnabled={audioEnabled}
                 reviewCountForChapter={reviewCountForChapter}
                 onChangePage={handleChangePage}
-                onTriggerChapterGate={(ch) => {
-                  setGateChapter(ch);
+                onTriggerChapterGate={() => {
+                  // always rate the 50-page section the reader is in (or just finished)
+                  setGateChapter(gateSegment(Math.min(unlockedChapterOrder, gateIndexForPage(currentPage)), totalPages));
                   setGateError(null);
                   setStage('chapter_gate');
                 }}
@@ -813,6 +868,8 @@ function KawkabApp() {
                   setDrawerOpen(true);
                 }}
                 onNextChapterFlip={(target) => void performChapterFlipTransition(target)}
+                present={present}
+                onTogglePresent={togglePresent}
               />
             </main>
           )}
@@ -824,7 +881,7 @@ function KawkabApp() {
         <ChapterGateModal
           chapter={gateChapter}
           nextChapter={
-            chapters.find((c) => c.order === gateChapter.order + 1) ?? null
+            gateChapter.endPage < totalPages ? gateSegment(gateChapter.order + 1, totalPages) : null
           }
           user={user}
           existingRating={existingGateReview?.rating}
@@ -862,9 +919,9 @@ function KawkabApp() {
         }}
         onFilterChapterChange={setReviewFilterId}
         onDeleteReview={handleDeleteReview}
-        onOpenGateForLocked={(prevCh) => {
+        onOpenGateForLocked={() => {
           if (isAdminRoute) window.location.hash = '';
-          setGateChapter(prevCh);
+          setGateChapter(gateSegment(unlockedChapterOrder, totalPages));
           setGateError(null);
           setStage('chapter_gate');
         }}

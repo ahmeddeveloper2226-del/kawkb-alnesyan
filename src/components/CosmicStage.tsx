@@ -14,6 +14,8 @@ interface CosmicStageProps {
   onLanded?: () => void;
   /** 3D could not start (no WebGL / model failed): the intro should not wait for a landing. */
   onUnavailable?: () => void;
+  /** The scene is built, running smoothly and fading in. */
+  onRevealed?: () => void;
 }
 
 
@@ -22,14 +24,14 @@ interface CosmicStageProps {
  * 3D book layer). The photographic sky <img> paints instantly underneath so there is never a
  * loading screen; the WebGL frame fades in over it as soon as the terrain is ready.
  */
-export function CosmicStage({ stage, isAdminRoute = false, introRun, onLanded, onUnavailable }: CosmicStageProps) {
+export function CosmicStage({ stage, isAdminRoute = false, introRun, onLanded, onUnavailable, onRevealed }: CosmicStageProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<LunarSceneHandle | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
   const [sceneVisible, setSceneVisible] = useState(false);
   const [skyLoaded, setSkyLoaded] = useState(false);
-  const cbRef = useRef({ onLanded, onUnavailable });
-  cbRef.current = { onLanded, onUnavailable };
+  const cbRef = useRef({ onLanded, onUnavailable, onRevealed });
+  cbRef.current = { onLanded, onUnavailable, onRevealed };
 
   const reducedMotion =
     typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -47,7 +49,10 @@ export function CosmicStage({ stage, isAdminRoute = false, introRun, onLanded, o
     const handle = createLunarScene({
       skyUrl: skyUrl(),
       reducedMotion,
-      onSceneReady: () => setSceneVisible(true),
+      onSceneReady: () => {
+        setSceneVisible(true);
+        cbRef.current.onRevealed?.();
+      },
       onLanded: () => cbRef.current.onLanded?.(),
       onError: () => cbRef.current.onUnavailable?.(),
     });

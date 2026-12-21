@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Lock, Star, Trash2, X } from 'lucide-react';
 import type { ChapterDefinition, ChapterReview } from '../lib/types';
+import { gateIndexForPage } from '../lib/novelContent';
 
 interface CommunityDrawerProps {
   isOpen: boolean;
@@ -125,7 +126,7 @@ export function CommunityDrawer({
           {activeTab === 'chapters' ? (
             <div className="space-y-2.5">
               {chapters.map((ch, idx) => {
-                const isUnlocked = ch.order <= unlockedChapterOrder;
+                const isUnlocked = gateIndexForPage(ch.startPage) <= unlockedChapterOrder;
                 const isCurrent = ch.id === currentChapterId;
                 const chStat = chapterStatsMap.get(ch.id);
                 const avg = chStat ? (chStat.sum / chStat.count).toFixed(1) : null;
@@ -139,11 +140,8 @@ export function CommunityDrawer({
                         onSelectChapter(ch);
                         onClose();
                       } else if (idx > 0) {
-                        const prev = chapters[idx - 1];
-                        if (prev.order <= unlockedChapterOrder) {
-                          onOpenGateForLocked(prev);
-                          onClose();
-                        }
+                        onOpenGateForLocked(chapters[idx - 1]);
+                        onClose();
                       }
                     }}
                     className={`w-full text-right rounded-xl p-4 border transition-colors cursor-pointer ${

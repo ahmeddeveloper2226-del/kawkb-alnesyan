@@ -182,8 +182,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   const { reducedMotion } = opts;
 
   const scene = new THREE.Scene();
-  scene.environment = stage.envTexture;
-  scene.environmentIntensity = 0.32;
+  // (no environment map: lighting comes from the sun, earthshine and the engine glow)
   // Fine dust suspended in a thin atmosphere: the plain melts into a warm amber haze at the horizon.
   scene.fog = new THREE.FogExp2(0x8c6238, 0.0042);
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 1200);
@@ -313,8 +312,8 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     void Promise.all([warmUpScene(renderer, scene, camera), sky.warm(renderer)]).then(() => {
       if (disposed) return;
       terrainReady = true;
+      terrainReadyAt = performance.now();
       if (import.meta.env.DEV) performance.mark('terrain-ready');
-      opts.onSceneReady?.();
     });
   });
 
@@ -399,15 +398,12 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
         if (!mat) return;
         if (mat.map) mat.map.anisotropy = stage.maxAnisotropy;
         if (mat.name === 'Glass') {
-          mesh.material = new THREE.MeshPhysicalMaterial({
+          mesh.material = new THREE.MeshStandardMaterial({
             color: 0x0c1218,
-            metalness: 0.1,
-            roughness: 0.05,
-            clearcoat: 0,
-            clearcoatRoughness: 0.04,
+            metalness: 0.6,
+            roughness: 0.12, // catches a sharp sun highlight like real cockpit glass
             transparent: true,
-            opacity: 0.72,
-            envMapIntensity: 2.2,
+            opacity: 0.8,
           });
           mesh.castShadow = false;
           disposables.push(mesh.material as THREE.Material);
@@ -690,6 +686,13 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   let landedNotified = reducedMotion;
   let shadowsFrozen = false;
   let framesDrawn = 0;
+  // Reveal gate: the scene renders invisibly (behind the title) until everything is built AND the
+  // last frames were smooth; only then does it fade in and the ship launch. First-time costs
+  // (driver shader work, first uploads, shadow map) are paid while nobody can see them.
+  let terrainReadyAt = 0;
+  let revealed = false;
+  let smoothRun = 0;
+  const createdAt = performance.now();
 
   let pointerX = 0;
   let pointerY = 0;
@@ -712,7 +715,18 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     // Let the first frames (shadow map, first uploads) pass before anything moves, so their one-off
     // cost never shows up as a hitch in the flight.
     framesDrawn++;
-    if (modelLoaded && !frozen && framesDrawn > 4) missionT += realDt * timeScale; // story clock = real time
+    if (!revealed) {
+      smoothRun = realDt < 0.034 ? smoothRun + 1 : 0; // consecutive frames under ~34 ms
+      const waited = performance.now() - createdAt;
+      const ready = modelLoaded && framesDrawn > 8 && smoothRun >= 12;
+      // never wait forever: on a slow device / network reveal anyway (ship flies when it arrives)
+      const giveUp = waited > 9000 && performance.now() - terrainReadyAt > 600;
+      if (ready || giveUp) {
+        revealed = true;
+        opts.onSceneReady?.();
+      }
+    }
+    if (modelLoaded && !frozen && revealed) missionT += realDt * timeScale; // story clock = real time
     if (missionT > T_TOUCHDOWN + 1) timeScale = 1;
     const t = missionT;
     const time = now / 1000;

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "buried-raster",
+        "value": "*",
+        "files": [
+          "public/guide.html"
+        ],
+        "createdAt": "2026-12-20T00:05:13.882Z",
+        "reason": "Claude triage: image starts at opacity 0 only until it has loaded, then .ready sets opacity 1 (fade-in to avoid showing a half-drawn image)"
+      }
+    ]
+  }
+}

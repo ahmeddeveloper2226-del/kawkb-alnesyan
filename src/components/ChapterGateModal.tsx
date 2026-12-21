@@ -56,7 +56,7 @@ export function ChapterGateModal({
     }
 
     if (!user) {
-      setLocalError('سجّل دخولك بحساب Google أولًا لحفظ تعليقك وفتح الفصل التالي.');
+      setLocalError('سجّل دخولك بحساب Google أولًا لحفظ تعليقك ومتابعة القراءة.');
       return;
     }
 
@@ -91,20 +91,20 @@ export function ChapterGateModal({
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-xs text-[#E85D2A] font-medium">
                 <Lock className="w-3.5 h-3.5" />
-                <span>بوابة الفصل {chapter.order}</span>
+                <span>تقييم {chapter.title}</span>
               </div>
               <h2
                 id="chapter-gate-title"
                 className="font-literary text-2xl font-bold text-white leading-snug"
               >
                 {nextChapter
-                  ? `شارك رأيك لفتح الفصل ${nextChapter.order}`
+                  ? 'شارك رأيك لتكمل القراءة'
                   : 'شارك انطباعك الختامي عن الرواية'}
               </h2>
               <p className="text-xs text-[#94A0B4]">
                 {nextChapter
-                  ? `«${nextChapter.title}» بانتظارك بمجرد حفظ تقييمك وتعليقك.`
-                  : `عن الفصل ${chapter.order}: ${chapter.title}`}
+                  ? `${nextChapter.title} بانتظارك بمجرد حفظ تقييمك وتعليقك.`
+                  : `تقييمك الختامي للرواية`}
               </p>
             </div>
 
@@ -122,7 +122,7 @@ export function ChapterGateModal({
             {/* Star Rating Picker */}
             <div className="space-y-2">
               <label className="block text-xs font-medium text-[#CBD4E3]">
-                كيف كانت تجربتك مع هذا الفصل؟
+                كيف كانت تجربتك مع هذه الصفحات؟
               </label>
               <div className="flex items-center justify-between gap-3 bg-[#0A0E16] border border-white/10 rounded-xl px-4 py-3">
                 <div className="flex items-center gap-1.5" dir="ltr">
@@ -167,7 +167,7 @@ export function ChapterGateModal({
                 value={comment}
                 onChange={(e) => setComment(e.target.value.slice(0, REVIEW_MAX_COMMENT))}
                 rows={4}
-                placeholder="اكتب شعورك حول يحيى وأحداث هذا الفصل ليشاركه القراء..."
+                placeholder="اكتب شعورك حول يحيى وأحداث ما قرأته ليشاركه القراء..."
                 className="w-full rounded-xl bg-[#0A0E16] border border-white/12 focus:border-[#E85D2A]/80 focus:outline-none px-4 py-3 text-sm text-[#E8ECF2] placeholder:text-[#5B667A] leading-relaxed resize-none"
               />
             </div>
@@ -209,9 +209,9 @@ export function ChapterGateModal({
                 className="px-6 py-2.5 rounded-lg bg-[#E85D2A] hover:bg-[#F26C3A] disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 {isSubmitting
-                  ? 'جارٍ الحفظ وفتح الفصل...'
+                  ? 'جارٍ الحفظ وفتح الصفحات التالية...'
                   : nextChapter
-                    ? 'حفظ التقييم وفتح الفصل التالي'
+                    ? 'حفظ التقييم ومتابعة القراءة'
                     : 'حفظ التقييم'}
               </button>
             </div>

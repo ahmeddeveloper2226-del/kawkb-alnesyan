@@ -315,16 +315,20 @@ export function ThreeBookStage({
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
     camera.position.set(0, 0.16, 8.2);
-    scene.environment = stageR.envTexture;
-    scene.environmentIntensity = 0.55;
+    // (no environment map: cheaper first visit; key/rim lights give the covers their sheen)
     let viewW = 1;
     let viewH = 1;
 
     const maxAniso = stageR.maxAnisotropy;
     // Clearcoat is a second specular lobe: worth it on desktop, skipped on phones.
     // Same glossy covers on every device (phones included).
-    const coverMaterial = (p: THREE.MeshPhysicalMaterialParameters): THREE.MeshStandardMaterial =>
-      new THREE.MeshPhysicalMaterial(p);
+    // Standard (not Physical/clearcoat) materials: much cheaper to compile on a first visit.
+    const coverMaterial = (p: THREE.MeshPhysicalMaterialParameters): THREE.MeshStandardMaterial => {
+      const { clearcoat: _c, clearcoatRoughness: _r, ...rest } = p;
+      void _c;
+      void _r;
+      return new THREE.MeshStandardMaterial({ ...(rest as THREE.MeshStandardMaterialParameters), roughness: 0.38 });
+    };
     const texLoader = new THREE.TextureLoader();
     const disposables: THREE.Texture[] = [];
 

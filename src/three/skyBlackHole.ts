@@ -156,78 +156,90 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
         return acc;
       }
 
-      const float K = 0.2;    // sin(inclination): we see the disk almost edge-on
-      const float RI = 1.5;   // inner edge (ISCO) in shadow radii
-      const float RO = 6.2;   // outer edge
+      // Geometry of the black hole as seen by the camera (in shadow radii).
+      const float TILT = -0.42; // whole system rotated on screen (disk runs lower-left -> upper-right)
+      const float K = 0.34;     // sin(inclination): disk seen from slightly above, visibly open
+      const float RI = 1.45;    // inner edge (ISCO)
+      const float RO = 8.0;     // outer wisps
 
-      // Disk emission at a point given in shadow-radius units on the sky plane.
+      // Thick, fibrous accretion disk: fine streaks wound around the hole (high radial, low angular
+      // frequency), white-gold near the centre fading through gold and amber to brown wisps.
       vec3 disk(vec2 d, out float alpha) {
         vec2 e = vec2(d.x, d.y / K);
         float rho = length(e);
         alpha = 0.0;
-        if (rho < RI * 0.85 || rho > RO) return vec3(0.0);
-        float inner = smoothstep(RI * 0.88, RI * 1.12, rho);
-        float outer = 1.0 - smoothstep(RO * 0.5, RO, rho);
-        float ang = uTime * 0.5 / pow(rho, 1.5);
-        float cs = cos(ang);
-        float sn = sin(ang);
-        vec2 rp = vec2(cs * e.x - sn * e.y, sn * e.x + cs * e.y);
-        float bands = fbm2(vec2(rho * 9.0, 3.7));
-        float fine = vnoise(vec2(rho * 38.0, 1.3));
-        float turb = fbm2(rp * 2.6);
-        float n = 0.5 * bands + 0.15 * fine + 0.35 * turb;
-        float I = pow(RI / rho, 2.2) * inner * outer * (0.45 + 0.9 * n);
-        float dop = 1.0 - 0.55 * (e.x / rho);   // approaching (left) side brighter
-        I *= dop * dop;
-        alpha = clamp(I * 1.6, 0.0, 1.0);
-        float t = clamp(I * 1.1, 0.0, 1.0);
-        vec3 col = mix(vec3(1.0, 0.36, 0.08), vec3(1.0, 0.8, 0.5), t);
-        col = mix(col, vec3(1.0, 0.97, 0.9), t * t);
-        // relativistic colour shift: approaching side bluer-white, receding side deeper red
-        float side = e.x / rho;
-        col = mix(col, vec3(0.86, 0.93, 1.0), clamp(-side, 0.0, 1.0) * 0.35 * t);
-        col *= mix(1.0, 0.8, clamp(side, 0.0, 1.0));
-        return col * I * 2.6;
+        if (rho < RI * 0.8 || rho > RO) return vec3(0.0);
+        float phi = atan(e.y, e.x);
+        float spin = uTime * 0.32 / pow(rho, 1.5); // Keplerian: inner gas turns faster
+        vec2 ring = vec2(cos(phi + spin), sin(phi + spin)); // seamless around the hole
+        // warp the radius so streaks curl and braid instead of forming perfect rings
+        float warp = (fbm2(ring * 2.2 + vec2(rho * 0.6, 5.0)) - 0.5) * 0.9;
+        float rw = rho + warp;
+        float s1 = fbm2(vec2(rw * 11.0, 0.0) + ring * 2.2);
+        float s2 = vnoise(vec2(rw * 34.0, 7.0) + ring * 3.4);
+        float clumps = fbm2(ring * 2.6 + vec2(rho * 1.1, 3.1));
+        float n = 0.52 * s1 + 0.06 * s2 + 0.42 * clumps;
+        float inner = smoothstep(RI * 0.85, RI * 1.3, rho);
+        float outer = 1.0 - smoothstep(RO * 0.3, RO, rho);
+        float I = pow(RI / rho, 1.3) * inner * outer * (0.38 + 1.0 * n);
+        I *= 1.0 - 0.22 * (e.x / rho); // mild Doppler brightening on the approaching side
+        alpha = clamp(I * 1.5, 0.0, 1.0);
+        float t = clamp(I * 1.15, 0.0, 1.0);
+        vec3 col = mix(vec3(0.42, 0.19, 0.07), vec3(0.95, 0.58, 0.28), smoothstep(0.04, 0.45, t));
+        col = mix(col, vec3(1.0, 0.88, 0.7), smoothstep(0.4, 0.88, t));
+        col = mix(col, vec3(1.0, 0.98, 0.94), smoothstep(0.82, 1.0, t));
+        return col * I * 2.3;
       }
 
       void main() {
         vec2 px = gl_FragCoord.xy;
-        vec2 q = (px - uBH) / uRs;
+        vec2 qs = (px - uBH) / uRs; // screen-aligned, in shadow radii
+        float ct = cos(TILT);
+        float st = sin(TILT);
+        vec2 q = vec2(ct * qs.x + st * qs.y, -st * qs.x + ct * qs.y); // into the disk's frame
         float r = length(q);
-        const float thetaE = 2.3;
+        const float thetaE = 2.4;
 
         // --- gravitationally lensed background ---
         vec2 beta = q - thetaE * thetaE * q / max(r * r, 1e-4);
+        vec2 betaS = vec2(ct * beta.x - st * beta.y, st * beta.x + ct * beta.y); // back to screen
         float outside = smoothstep(0.985, 1.015, r);
-        vec3 sky = skyAt(uBH + beta * uRs);
+        vec3 sky = skyAt(uBH + betaS * uRs);
         float mag = 1.0 + 0.5 * exp(-pow((r - thetaE) / 0.45, 2.0));
-        vec3 col = (sky + brightStars(uBH + beta * uRs)) * mag * outside;
+        vec3 col = (sky + brightStars(uBH + betaS * uRs)) * mag * outside;
 
-        // --- far half of the disk, seen through the lens (arcs over and under the shadow) ---
+        // --- far side of the disk, bent over (and under) the shadow by the lens ---
+        // Far-side light is fully bent close to the hole (the bright arc hugging the shadow) and
+        // gradually less toward the disk's outer edges, where it meets the near half seamlessly.
+        float lw = 1.0 - smoothstep(2.4, 6.0, abs(q.x)) * (1.0 - smoothstep(0.15, 1.6, q.y));
+        vec2 betaD = q - lw * thetaE * thetaE * q / max(r * r, 1e-4);
         float aF;
-        vec3 far = disk(beta, aF);
-        float farMask = smoothstep(-0.02, 0.06, beta.y) * outside;
-        far *= farMask * 1.35;
+        vec3 far = disk(betaD, aF);
+        float farMask = smoothstep(-0.12, 0.12, q.y) * outside;
+        far *= farMask;
         aF *= farMask;
 
-        // --- near half of the disk, directly in front of the shadow ---
+        // --- near side of the disk, in front of the shadow ---
         float aN;
         vec3 near = disk(q, aN);
-        float nearMask = 1.0 - smoothstep(-0.06, 0.02, q.y);
+        float nearMask = 1.0 - smoothstep(-0.12, 0.12, q.y);
         near *= nearMask;
         aN *= nearMask;
 
-        // --- photon ring + warm halo ---
-        vec3 em = far;
-        em += vec3(1.0, 0.8, 0.55) * exp(-pow((r - 1.035) / 0.018, 2.0)) * 1.6;
-        em += vec3(1.0, 0.7, 0.45) * exp(-pow((r - 1.11) / 0.03, 2.0)) * 0.35;
-        em += vec3(1.0, 0.55, 0.25) * 0.13 * exp(-(r - 1.0) * 0.45) * outside;
-        em += vec3(1.0, 0.62, 0.32) * 0.05 * exp(-(r - 1.0) * 0.12) * outside; // wide warm haze
-        // cinematic glow streak along the disk plane (bloom, without a post-processing pass)
-        em += vec3(1.0, 0.6, 0.3) * 0.22 * exp(-abs(q.y) / 0.28) * exp(-max(abs(q.x) - 1.4, 0.0) * 0.32) * outside;
-        col = col * (1.0 - aF * 0.9);
-        col = col * (1.0 - aN * 0.92) + near * 1.0;
-        em = 1.0 - exp(-em * 1.15);
+        // --- razor-thin photon ring + soft glow ---
+        vec3 em = vec3(0.0);
+        em += vec3(1.0, 0.93, 0.82) * exp(-pow((r - 1.025) / 0.012, 2.0)) * 1.9;
+        em += vec3(1.0, 0.78, 0.5) * exp(-pow((r - 1.07) / 0.035, 2.0)) * 0.25;
+        em += vec3(1.0, 0.6, 0.3) * 0.12 * exp(-(r - 1.0) * 0.38) * outside;
+        em += vec3(0.95, 0.55, 0.28) * 0.06 * exp(-(r - 1.0) * 0.1) * outside; // wide haze
+        // diffuse light scattered through the whole disk (fills the gaps between bright streaks)
+        float rhoG = length(vec2(q.x, q.y / K));
+        em += vec3(1.0, 0.66, 0.36) * 0.22 * exp(-max(rhoG - 1.6, 0.0) * 0.42) * smoothstep(1.0, 1.5, r) * smoothstep(9.0, 4.0, rhoG);
+        em += vec3(1.0, 0.62, 0.32) * 0.1 * exp(-abs(q.y) / 0.9) * exp(-max(abs(q.x) - 2.0, 0.0) * 0.25) * outside;
+        // both halves composite the same way (no seam where they meet)
+        col = col * (1.0 - aF * 0.9) + far;
+        col = col * (1.0 - aN * 0.9) + near;
+        em = 1.0 - exp(-em * 1.1);
         col += em * (1.0 - aN * 0.6);
 
         // --- meteors: rare hair-thin streaks ---
@@ -268,6 +280,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
     magFilter: THREE.LinearFilter,
     generateMipmaps: false,
   });
+  let skyFrame = 0;
   const geo = new THREE.PlaneGeometry(2, 2);
   const skyScene = new THREE.Scene();
   const skyQuad = new THREE.Mesh(geo, material);
@@ -325,6 +338,10 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
     },
     prepass: (renderer) => {
       if (!uniforms.uReady.value) return;
+      // The sky, disk and stars change slowly: redraw the expensive pass every other frame and
+      // reuse the last image in between (the cheap blit still draws every frame).
+      skyFrame++;
+      if (skyFrame > 2 && skyFrame % 2 === 0) return;
       const prev = renderer.getRenderTarget();
       renderer.setRenderTarget(rt);
       renderer.render(skyScene, orthoCam);
@@ -336,6 +353,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
       const wPx = Math.max(2, Math.round(wFull * RT_SCALE));
       const hPx = Math.max(2, Math.round(hFull * RT_SCALE));
       rt.setSize(wPx, hPx);
+      skyFrame = 0;
       dpr = wPx / Math.max(1, cw);
       uniforms.uRes.value.set(wPx, hPx);
       uniforms.uDpr.value = dpr;
@@ -347,7 +365,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
       // portrait: keep the ringed planet in frame (like object-position 74% 38%)
       const portrait = screenAspect < 0.8;
       uniforms.uFocus.value.set(portrait ? (0.74 - 0.5) * (1 - sx) : 0, portrait ? (0.5 - 0.38) * (1 - sy) : 0);
-      const rs = Math.min(0.034 * ch, 0.052 * cw);
+      const rs = Math.min(0.033 * ch, 0.05 * cw); // disk reaches ~8 radii
       uniforms.uRs.value = rs * dpr;
       if (portrait) {
         bhCinema.set(0.3 * cw, 0.83 * ch);

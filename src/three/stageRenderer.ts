@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { isPhoneLike } from '../lib/device';
 
 /**
@@ -20,7 +19,6 @@ export interface StageLayer {
 export interface StageRenderer {
   renderer: THREE.WebGLRenderer;
   canvas: HTMLCanvasElement;
-  envTexture: THREE.Texture;
   isPhone: boolean;
   maxAnisotropy: number;
   addLayer: (layer: StageLayer) => () => void;
@@ -79,9 +77,7 @@ function create(): StageRenderer {
   let pixelRatio = Math.min(window.devicePixelRatio || 1, isPhone ? 1.5 : maxDpr);
   renderer.setPixelRatio(pixelRatio);
 
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  pmrem.dispose();
+  // No generated reflection map: building it (PMREM) was one of the heaviest first-visit costs.
 
   const layers: StageLayer[] = [];
   let w = 1;
@@ -166,7 +162,6 @@ function create(): StageRenderer {
   return {
     renderer,
     canvas,
-    envTexture,
     isPhone,
     maxAnisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
     addLayer: (layer) => {
