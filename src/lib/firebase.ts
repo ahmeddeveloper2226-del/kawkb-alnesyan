@@ -476,10 +476,17 @@ export async function submitChapterReviewAndUnlock(
   const photoURL = user.photoURL ? user.photoURL.slice(0, 500) : '';
 
   try {
-    const existingReviewSnap = await getDoc(reviewRef);
+    // Reading a review that doesn't exist yet can be refused by the security rules: treat any
+    // failure here as "no review yet" so saving never depends on it.
+    let reviewExists = false;
+    try {
+      reviewExists = (await getDoc(reviewRef)).exists();
+    } catch {
+      reviewExists = false;
+    }
     const batch = writeBatch(db);
 
-    if (existingReviewSnap.exists()) {
+    if (reviewExists) {
       const updatePayload: Record<string, unknown> = {
         rating,
         comment,
