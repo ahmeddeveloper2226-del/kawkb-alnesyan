@@ -28,26 +28,7 @@
     />
     <!-- Start the heavy downloads (ship model + sky) immediately, in parallel with the JS bundle.
          Must match src/lib/device.ts -->
-    <!-- Always show the newest version: GitHub Pages lets browsers keep this page for 10+ minutes.
-         version.json is fetched uncached; if it is newer than this page, reload onto the new build. -->
-    <script>
-      (function () {
-        var build = '%BUILD_ID%';
-        if (build.indexOf('%') === 0 || location.hostname === 'localhost') return;
-        fetch('./version.json?ts=' + Date.now(), { cache: 'no-store' })
-          .then(function (r) { return r.json(); })
-          .then(function (v) {
-            if (!v || !v.build || v.build === build) return;
-            var key = 'kawkab-updated-' + v.build;
-            if (sessionStorage.getItem(key)) return; // never loop
-            sessionStorage.setItem(key, '1');
-            var u = new URL(location.href);
-            u.searchParams.set('v', v.build); // new URL = fresh copy of the page
-            location.replace(u.toString());
-          })
-          .catch(function () {});
-      })();
-    </script>
+    <!-- UPDATER -->
     <script>
       (function () {
         var phone =

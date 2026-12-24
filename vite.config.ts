@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
 import path from 'path';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -7,11 +8,26 @@ import { defineConfig, type Plugin } from 'vite';
 // visitor automatically gets the newest version (GitHub Pages caches pages for 10 minutes).
 const BUILD_ID = Date.now().toString(36);
 
+/** Pastes scripts/updater.js (automatic updates) into a page and stamps the build id. */
+function stamp(html: string): string {
+  if (!html.includes('<!-- UPDATER -->')) throw new Error('page is missing the <!-- UPDATER --> marker');
+  const updater = fs.readFileSync(path.resolve(import.meta.dirname, 'scripts/updater.js'), 'utf8');
+  return html.replace('<!-- UPDATER -->', () => `<script>\n${updater}</script>`).replaceAll('%BUILD_ID%', BUILD_ID);
+}
+
 function versionStamp(): Plugin {
+  let outDir = 'dist';
   return {
     name: 'version-stamp',
-    transformIndexHtml(html) {
-      return html.replaceAll('%BUILD_ID%', BUILD_ID);
+    apply: 'build',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    transformIndexHtml: stamp,
+    // guide.html is a plain file copied from public/
+    closeBundle() {
+      const guide = path.join(outDir, 'guide.html');
+      if (fs.existsSync(guide)) fs.writeFileSync(guide, stamp(fs.readFileSync(guide, 'utf8')));
     },
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD_ID }) });

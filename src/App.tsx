@@ -60,6 +60,17 @@ function KawkabApp() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  // After an automatic update (scripts/updater.js) the reader returns to the same page, no intro.
+  const [resumePage] = useState<number | null>(() => {
+    try {
+      const p = Number(sessionStorage.getItem('kawkab-resume'));
+      sessionStorage.removeItem('kawkab-resume');
+      return Number.isInteger(p) && p >= 1 && p <= NOVEL_META.totalPreviewPages ? p : null;
+    } catch {
+      return null;
+    }
+  });
+
   // Stage choreography state machine
   const [stage, setStage] = useState<StagePhase>('intro');
   const timersRef = useRef<number[]>([]);
@@ -81,7 +92,7 @@ function KawkabApp() {
   // Auth & Firebase state
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [unlockedChapterOrder, setUnlockedChapterOrder] = useState(1);
+  const [unlockedChapterOrder, setUnlockedChapterOrder] = useState(() => gateIndexForPage(resumePage ?? 1));
   const [hasExistingProgress, setHasExistingProgress] = useState(false);
   const [reviews, setReviews] = useState<ChapterReview[]>([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
@@ -96,7 +107,12 @@ function KawkabApp() {
   const [activeFileName, setActiveFileName] = useState('kawkab-al-nisyan.pdf');
   const [chapters, setChapters] = useState<ChapterDefinition[]>(DEFAULT_CHAPTERS);
   const [totalPages, setTotalPages] = useState(NOVEL_META.totalPreviewPages);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [currentPage, setCurrentPage] = useState(resumePage ?? 1);
+  useEffect(() => {
+    // read by scripts/updater.js: which page to come back to after an update
+    (window as unknown as { __kawkabReading?: number }).__kawkabReading =
+      stage === 'reading' || stage === 'chapter_gate' ? currentPage : undefined;
+  }, [stage, currentPage]);
 
   // Reader preferences
   const [zoom, setZoom] = useState(1);
@@ -216,6 +232,10 @@ function KawkabApp() {
   useEffect(() => {
     if (isAdminRoute) {
       setStage('reading');
+      return;
+    }
+    if (resumePage) {
+      skipToReading();
       return;
     }
     runOpeningSequence();

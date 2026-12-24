@@ -5,6 +5,11 @@ import { prefetchNovel } from './lib/novelAsset';
 import { warmPdfjs } from './lib/pdfEngine';
 import './index.css';
 
+// A tab opened before an update asks for files that no longer exist: move it to the new version.
+window.addEventListener('vite:preloadError', () => {
+  (window as unknown as { __kawkabUpdate?: () => void }).__kawkabUpdate?.();
+});
+
 if (import.meta.env.DEV) {
   // dev-only: record long main-thread tasks for performance checks
   const w = window as unknown as { __long: [number, number][] };
