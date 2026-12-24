@@ -747,6 +747,7 @@ export function PdfReaderView({
               type="button"
               onClick={() => onTogglePresent(true)}
               title="تكبير"
+              data-enlarge
               aria-label="تكبير"
               className="p-1.5 sm:p-2 rounded-lg text-[#CBD4E3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 flex flex-col items-center gap-0.5"
             >

@@ -8,6 +8,7 @@ import { CommunityDrawer } from './components/CommunityDrawer';
 import { CosmicStage } from './components/CosmicStage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PdfReaderView } from './components/PdfReaderView';
+import { WelcomeTips } from './components/WelcomeTips';
 import { ThreeBookStage } from './components/ThreeBookStage';
 import { audioEngine } from './lib/audioEngine';
 import { musicPreference, setMusic, setMusicTrack, startMusicSoon } from './lib/music';
@@ -170,6 +171,10 @@ function KawkabApp() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<'chapters' | 'reviews'>('chapters');
   const [reviewFilterId, setReviewFilterId] = useState<string | 'all'>('all');
+
+  // Tips card, once per opening of the site (not after an automatic update mid-reading).
+  const [tipsOpen, setTipsOpen] = useState(!resumePage);
+  const closeTips = useCallback(() => setTipsOpen(false), []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -663,6 +668,10 @@ function KawkabApp() {
         }}
         onRevealed={() => setSceneRevealed(true)}
       />
+
+      {tipsOpen && !isAdminRoute && stage === 'reading' && !present && !drawerOpen && (
+        <WelcomeTips isDesktop={isDesktop} onClose={closeTips} />
+      )}
 
       {/* Clean 3-Zone Top Bar — Public PDF Upload Tab Completely Removed! */}
       <header

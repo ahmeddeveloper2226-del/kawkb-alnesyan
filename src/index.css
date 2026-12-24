@@ -463,3 +463,18 @@ html.no-scroll #root {
   opacity: 0;
   transform: translate3d(0, -26px, 0) scale(0.9);
 }
+
+.welcome-tips {
+  animation: tipsIn 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes tipsIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-tips {
+    animation: none;
+  }
+}
