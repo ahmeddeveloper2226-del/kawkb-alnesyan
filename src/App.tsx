@@ -8,6 +8,7 @@ import { CommunityDrawer } from './components/CommunityDrawer';
 import { CosmicStage } from './components/CosmicStage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PdfReaderView } from './components/PdfReaderView';
+import { ReadingShield } from './components/ReadingShield';
 import { SignInGate } from './components/SignInGate';
 import { WelcomeTips } from './components/WelcomeTips';
 import { ThreeBookStage } from './components/ThreeBookStage';
@@ -985,6 +986,7 @@ function KawkabApp() {
         }}
       />
 
+      {!isAdminRoute && !signInNeeded && stage !== 'intro' && stage !== 'rise_spin' && <ReadingShield />}
       {signInNeeded && <SignInGate ready={authReady} onSignIn={handleSignIn} />}
 
       {toast && (
