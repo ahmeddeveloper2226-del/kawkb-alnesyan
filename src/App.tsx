@@ -8,6 +8,7 @@ import { CommunityDrawer } from './components/CommunityDrawer';
 import { CosmicStage } from './components/CosmicStage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PdfReaderView } from './components/PdfReaderView';
+import { SignInGate } from './components/SignInGate';
 import { WelcomeTips } from './components/WelcomeTips';
 import { ThreeBookStage } from './components/ThreeBookStage';
 import { audioEngine } from './lib/audioEngine';
@@ -93,6 +94,26 @@ function KawkabApp() {
   // Auth & Firebase state
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  // Reading needs an account. A reader who was signed in last time isn't stopped while the saved
+  // session is being confirmed; everyone else sees the card as soon as the book is open.
+  const [wasSignedIn] = useState(() => {
+    try {
+      return localStorage.getItem('kawkab-signed-in') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const signInNeeded =
+    !isAdminRoute && (stage === 'reading' || stage === 'chapter_gate') && (authReady ? !user : !wasSignedIn);
+  useEffect(() => {
+    if (!signInNeeded) return;
+    // the page-turn keys listen on the window, behind the card
+    const block = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', block, true);
+    return () => window.removeEventListener('keydown', block, true);
+  }, [signInNeeded]);
   const [unlockedChapterOrder, setUnlockedChapterOrder] = useState(() => gateIndexForPage(resumePage ?? 1));
   const [hasExistingProgress, setHasExistingProgress] = useState(false);
   const [reviews, setReviews] = useState<ChapterReview[]>([]);
@@ -268,8 +289,8 @@ function KawkabApp() {
   useEffect(() => {
     if (stage !== 'reading' || backendKickedRef.current) return;
     backendKickedRef.current = true;
-    preloadBackendWhenIdle(2000);
-  }, [stage]);
+    preloadBackendWhenIdle(wasSignedIn ? 2000 : 0); // the sign-in button needs it at once
+  }, [stage, wasSignedIn]);
 
   // One-screen experience: no page scrolling anywhere except the private author studio.
   useEffect(() => {
@@ -299,6 +320,12 @@ function KawkabApp() {
     const unsub = onAuthChange(async (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
+      try {
+        if (nextUser) localStorage.setItem('kawkab-signed-in', '1');
+        else localStorage.removeItem('kawkab-signed-in');
+      } catch {
+        // private mode: the card simply waits for the session check
+      }
       if (nextUser) {
         try {
           const progress = await withTimeout(fetchUserProgress(nextUser.uid), 8000);
@@ -504,7 +531,7 @@ function KawkabApp() {
         }, 1360);
       }, 920);
     },
-    [clearChoreographyTimers, pdfDoc, currentPage, schedule]
+    [clearChoreographyTimers, pdfDoc, currentPage, schedule, unlockedChapterOrder, totalPages]
   );
 
   const handleChangePage = useCallback(
@@ -669,12 +696,13 @@ function KawkabApp() {
         onRevealed={() => setSceneRevealed(true)}
       />
 
-      {tipsOpen && !isAdminRoute && stage === 'reading' && !present && !drawerOpen && (
+      {tipsOpen && !isAdminRoute && stage === 'reading' && !signInNeeded && !present && !drawerOpen && (
         <WelcomeTips isDesktop={isDesktop} onClose={closeTips} />
       )}
 
       {/* Clean 3-Zone Top Bar — Public PDF Upload Tab Completely Removed! */}
       <header
+        inert={signInNeeded}
         className={`app-header fixed top-0 inset-x-0 z-40 h-16 px-4 sm:px-8 flex items-center justify-between gap-4 sm:gap-8 transition-[opacity,transform] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           (!isAdminRoute && stage === 'intro') || present
             ? 'opacity-0 -translate-y-3 pointer-events-none'
@@ -858,6 +886,7 @@ function KawkabApp() {
           {/* Built-In Two-Page Spread PDF Reader */}
           {(stage === 'reading' || stage === 'chapter_gate' || stage === 'zoom_in') && (
             <main
+              inert={signInNeeded}
               className={
                 stage === 'reading'
                   ? `reader-enter relative z-20 ${isDesktop ? 'pt-0' : 'pt-6'}`
@@ -955,6 +984,8 @@ function KawkabApp() {
           setStage('chapter_gate');
         }}
       />
+
+      {signInNeeded && <SignInGate ready={authReady} onSignIn={handleSignIn} />}
 
       {toast && (
         <div

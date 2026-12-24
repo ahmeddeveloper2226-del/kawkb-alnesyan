@@ -478,3 +478,21 @@ html.no-scroll #root {
     animation: none;
   }
 }
+
+.signin-gate {
+  animation: signinFade 0.4s ease-out;
+}
+.signin-card {
+  animation: tipsIn 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes signinFade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .signin-gate,
+  .signin-card {
+    animation: none;
+  }
+}

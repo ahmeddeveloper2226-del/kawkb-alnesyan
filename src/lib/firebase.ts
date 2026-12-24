@@ -8,7 +8,6 @@ import {
   GoogleAuthProvider,
   setPersistence,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -142,10 +141,8 @@ export async function signInWithGoogle(): Promise<User | null> {
     return result.user;
   } catch (error) {
     const code = (error as { code?: string })?.code ?? '';
-    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-      await signInWithRedirect(auth, googleProvider);
-      return null;
-    }
+    // No redirect fallback: the site and the sign-in page are on different domains, and browsers
+    // now keep their storage apart, so a redirect returns signed out. The caller explains instead.
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
       return null;
     }

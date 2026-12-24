@@ -14,6 +14,7 @@ const requested = new Promise<void>((res) => {
 export function loadBackend(): Promise<FirebaseModule> {
   if (!modPromise) {
     modPromise = import('./firebase');
+    modPromise.catch(() => (modPromise = null)); // connection dropped: allow another try
     markRequested();
   }
   return modPromise;
@@ -32,11 +33,17 @@ export function onAuthChange(cb: (user: User | null) => void): () => void {
   let dead = false;
   // Subscribe only once Firebase is loaded for another reason (idle preload / sign-in click),
   // so the listener alone never pulls the SDK into the intro.
-  void requested
-    .then(() => loadBackend())
-    .then((m) => {
-      if (!dead) unsub = m.subscribeAuth(cb);
-    });
+  const subscribe = (): Promise<void> =>
+    loadBackend().then(
+      (m) => {
+        if (!dead) unsub = m.subscribeAuth(cb);
+      },
+      () => {
+        // reading waits for sign-in, so keep trying until the connection is back
+        if (!dead) window.setTimeout(() => void subscribe(), 3000);
+      }
+    );
+  void requested.then(subscribe);
   return () => {
     dead = true;
     unsub?.();

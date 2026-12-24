@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Maximize2, Volume2 } from 'lucide-react';
+import { Maximize2, MoveHorizontal, Volume2 } from 'lucide-react';
 
-/** Two short tips shown above the toolbar once the book has opened. */
+/** Short tips shown above the toolbar once the book has opened. */
 export function WelcomeTips({ isDesktop, onClose }: { isDesktop: boolean; onClose: () => void }) {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -43,6 +43,18 @@ export function WelcomeTips({ isDesktop, onClose }: { isDesktop: boolean; onClos
         </>
       ),
     },
+    ...(isDesktop
+      ? []
+      : [
+          {
+            Icon: MoveHorizontal,
+            text: (
+              <>
+                لتغيير الصفحة، <strong className="text-white font-semibold">اسحبها</strong> يمينًا للصفحة التالية أو يسارًا للسابقة.
+              </>
+            ),
+          },
+        ]),
   ];
   return (
     <div
