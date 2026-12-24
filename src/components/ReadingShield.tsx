@@ -29,20 +29,33 @@ export function ReadingShield() {
     };
     const pressed = () => window.clearTimeout(timer);
     const clicked = () => set(false);
-    const onKey = (e: KeyboardEvent) => {
-      // Win+Shift+S, Cmd+Shift+3/4/5: cover as soon as the first two keys are down
-      const combo = e.shiftKey && (e.metaKey || e.key === 'Meta');
-      if (!combo && e.key !== 'PrintScreen') return;
+    /** Cover now, and uncover by itself if the reader never actually left. */
+    const coverBriefly = () => {
       set(true);
-      const retry = () => {
+      timer = window.setTimeout(() => {
         if (document.hasFocus() && !document.hidden) set(false);
-      };
-      timer = window.setTimeout(retry, 2500);
+      }, 2500);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'PrintScreen') {
+        coverBriefly();
+        // The picture is already on the clipboard by the time the browser hears about this key:
+        // replace it, so there is nothing to paste.
+        void navigator.clipboard?.writeText(' ').catch(() => {});
+      } else if (e.type === 'keydown' && (e.key === 'Meta' || (e.metaKey && e.shiftKey))) {
+        // Win+Shift+S / Cmd+Shift+3,4,5: don't wait for the rest of the shortcut
+        coverBriefly();
+      }
+    };
+    // Three-finger swipe = screenshot on many Android phones.
+    const onTouch = (e: TouchEvent) => {
+      if (e.touches.length >= 3) coverBriefly();
     };
     window.addEventListener('blur', onBlur);
     window.addEventListener('focus', back);
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKey, true); // PrintScreen only reports its release
+    window.addEventListener('touchstart', onTouch, { capture: true, passive: true });
     document.addEventListener('visibilitychange', onVisibility);
     const el = ref.current;
     el?.addEventListener('pointerdown', pressed);
@@ -53,6 +66,7 @@ export function ReadingShield() {
       window.removeEventListener('focus', back);
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('keyup', onKey, true);
+      window.removeEventListener('touchstart', onTouch, true);
       document.removeEventListener('visibilitychange', onVisibility);
       el?.removeEventListener('pointerdown', pressed);
       el?.removeEventListener('click', clicked);
