@@ -20,8 +20,8 @@ interface Player {
 // Versioned by hand (not per build) so a site update doesn't make readers download the music
 // again: bump ?v= only when the file itself changes.
 const players: Record<MusicTrack, Player> = {
-  chapters: { url: `${import.meta.env.BASE_URL}audio/chapters.mp3?v=1`, volume: 0.5, startAt: 0, el: null, fade: 0 },
-  theme: { url: `${import.meta.env.BASE_URL}audio/theme.mp3?v=1`, volume: 0.5, startAt: 17, el: null, fade: 0 },
+  chapters: { url: `${import.meta.env.BASE_URL}audio/chapters.mp3?v=1`, volume: 0.68, startAt: 0, el: null, fade: 0 },
+  theme: { url: `${import.meta.env.BASE_URL}audio/theme.mp3?v=1`, volume: 0.68, startAt: 17, el: null, fade: 0 },
 };
 const PREF_KEY = 'kawkab-music';
 

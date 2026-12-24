@@ -13,6 +13,7 @@ import {
   Maximize2,
   Minimize2,
 } from 'lucide-react';
+import { FullScreenPage } from './FullScreenPage';
 import { getRenderedPage, paintPage, PAPER_TONE, prerenderPages, type PdfDocumentHandle } from '../lib/pdfEngine';
 import type { ChapterDefinition, PaperTint } from '../lib/types';
 import { gateIndexForPage } from '../lib/novelContent';
@@ -78,6 +79,8 @@ export function PdfReaderView({
   const [pageTurnAnim, setPageTurnAnim] = useState<'none' | 'next' | 'prev'>('none');
   const [endCardHidden, setEndCardHidden] = useState(false);
   const { isDesktop } = useViewMode();
+  // Phones: the page covers the entire screen. Laptops: the 3D page fits the screen height.
+  const fillPhone = present && !!pdfDoc && (!isDesktop || window.innerWidth < window.innerHeight * 0.8);
   // When WebGL is available the 3D book itself shows the pages; this component only lays them out.
   const book3d = useBook3dActive();
   // Size of the area the page(s) must fit into — measured, so nothing ever needs page scrolling.
@@ -127,6 +130,7 @@ export function PdfReaderView({
   useEffect(() => {
     const rightCanvas = rightCanvasRef.current;
     if (!pdfDoc || !rightCanvas || area.w < 40 || area.h < 40) return;
+    if (fillPhone) return; // FullScreenPage draws the page itself
 
     let cancelled = false;
     setRenderErr(null);
@@ -187,7 +191,7 @@ export function PdfReaderView({
       cancelled = true;
       window.clearTimeout(slow);
     };
-  }, [pdfDoc, rightPageNum, leftPageNum, showDualSpread, zoom, isDesktop, area.w, area.h, book3d]);
+  }, [pdfDoc, rightPageNum, leftPageNum, showDualSpread, zoom, isDesktop, area.w, area.h, book3d, fillPhone]);
 
   const triggerLocalPage = (targetPage: number, direction: 'next' | 'prev') => {
     setPageTurnAnim(direction);
@@ -369,6 +373,7 @@ export function PdfReaderView({
         onTouchEnd={onTouchEnd}
         onClick={onPresentTap}
       >
+        {fillPhone && pdfDoc && <FullScreenPage doc={pdfDoc} page={currentPage} filter={paperFilter} />}
         <div
           className={`relative rounded-lg p-2 sm:p-3 max-h-full max-w-full flex transition-colors duration-300 ${
             book3d
@@ -538,7 +543,7 @@ export function PdfReaderView({
       )}
 
       {/* End-of-Chapter Unlock Card */}
-      {isAtChapterEnd && !endCardHidden && (
+      {isAtChapterEnd && !endCardHidden && !fillPhone && (
         <div
           className="end-card fixed left-1/2 -translate-x-1/2 z-30 w-[min(560px,92vw)] text-center space-y-2 bg-[#0D1119]/95 border border-white/15 rounded-xl px-5 py-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.6)]"
           style={{ bottom: `calc(env(safe-area-inset-bottom) + ${dockSpace + 6}px)` }}
@@ -686,12 +691,12 @@ export function PdfReaderView({
             <button
               type="button"
               onClick={() => onTogglePresent(true)}
-              title="ملء الشاشة"
-              aria-label="قراءة بملء الشاشة"
-              className="p-1.5 sm:p-2 rounded-lg text-[#CBD4E3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 flex items-center gap-1.5"
+              title="تكبير"
+              aria-label="تكبير"
+              className="p-1.5 sm:p-2 rounded-lg text-[#CBD4E3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 flex flex-col items-center gap-0.5"
             >
               <Maximize2 className="w-4 h-4" />
-              <span className="hidden sm:inline text-[11px]">ملء الشاشة</span>
+              <span className="text-[11px] leading-none whitespace-nowrap">تكبير</span>
             </button>
 
             <div className="w-[1px] h-5 bg-white/12 sm:mx-0.5 shrink-0" />

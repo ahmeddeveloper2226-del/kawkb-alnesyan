@@ -28,6 +28,8 @@ export interface StageRenderer {
   boost: (ms: number) => void;
   /** Weak device detected: lower the resolution ceiling for the rest of the visit. */
   degrade: () => void;
+  /** Stop drawing entirely while something opaque covers the whole scene. */
+  setPaused: (on: boolean) => void;
   size: () => { w: number; h: number };
 }
 
@@ -141,12 +143,13 @@ function create(): StageRenderer {
   };
 
   let lowPower = false;
+  let paused = false;
   let boostUntil = 0;
   let skip = false;
   let last = performance.now();
   const loop = (now: number) => {
     requestAnimationFrame(loop);
-    if (document.hidden) {
+    if (document.hidden || paused) {
       last = now;
       return;
     }
@@ -211,6 +214,9 @@ function create(): StageRenderer {
     },
     boost: (ms) => {
       boostUntil = Math.max(boostUntil, performance.now() + ms);
+    },
+    setPaused: (on) => {
+      paused = on;
     },
     size: () => ({ w, h }),
   };
