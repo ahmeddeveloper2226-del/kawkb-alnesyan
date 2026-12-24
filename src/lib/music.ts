@@ -1,57 +1,69 @@
 /**
  * Background music, chosen by where the reader is in the novel:
- *  - 'ambient': silence — no music in the chapters before the journey.
- *  - 'theme':   the uploaded orchestral track (streamed, starts at 0:17, loops from 0:17); used
- *    from the chapter "الرحلة إلى كوكب النسيان" onward. It fades in and out. Browsers only allow sound after an interaction, so if autoplay is blocked the
- * music starts on the first click / tap / key press.
+ *  - 'chapters': the mix for the chapters before the journey (streamed, loops from the start).
+ *  - 'theme':    the orchestral track (starts at 0:17, loops from 0:17), used from the chapter
+ *    "الرحلة إلى كوكب النسيان" onward.
+ * The two cross-fade, and each resumes where it left off. Browsers only allow sound after an
+ * interaction, so if autoplay is blocked the music starts on the first click / tap / key press.
  */
-export type MusicTrack = 'ambient' | 'theme';
+export type MusicTrack = 'chapters' | 'theme';
 
-const THEME_URL = `${import.meta.env.BASE_URL}audio/theme.mp3?v=${__BUILD_ID__}`;
+interface Player {
+  url: string;
+  volume: number;
+  /** Seconds skipped at the beginning (also when it loops). */
+  startAt: number;
+  el: HTMLAudioElement | null;
+  fade: number;
+}
+
+// Versioned by hand (not per build) so a site update doesn't make readers download the music
+// again: bump ?v= only when the file itself changes.
+const players: Record<MusicTrack, Player> = {
+  chapters: { url: `${import.meta.env.BASE_URL}audio/chapters.mp3?v=1`, volume: 0.5, startAt: 0, el: null, fade: 0 },
+  theme: { url: `${import.meta.env.BASE_URL}audio/theme.mp3?v=1`, volume: 0.5, startAt: 17, el: null, fade: 0 },
+};
 const PREF_KEY = 'kawkab-music';
-const THEME_VOLUME = 0.5;
-/** The theme's first 17 seconds are skipped (also when it loops). */
-const START_AT = 17;
 
 let wanted = false; // user preference + started
-let track: MusicTrack = 'ambient';
+let track: MusicTrack = 'chapters';
 let gestureHooked = false;
 
-// ------------------------------------------------------------------ theme (streamed file)
-let audio: HTMLAudioElement | null = null;
-let themeFade = 0;
-
-function themeEl(): HTMLAudioElement {
-  if (!audio) {
-    audio = new Audio();
-    audio.src = `${THEME_URL}#t=${START_AT}`; // media fragment: begin at 0:17
-    audio.loop = false; // looped manually so every repeat also skips the intro
-    audio.preload = 'none';
-    audio.volume = 0;
-    const a = audio;
+function element(p: Player): HTMLAudioElement {
+  if (!p.el) {
+    const a = new Audio();
+    a.src = p.startAt ? `${p.url}#t=${p.startAt}` : p.url;
+    a.loop = false; // looped manually so every repeat also skips the intro
+    a.preload = 'none'; // nothing is downloaded until the track is needed
+    a.volume = 0;
     a.addEventListener('ended', () => {
-      a.currentTime = START_AT;
+      a.currentTime = p.startAt;
       void a.play().catch(() => {});
     });
     a.addEventListener('loadedmetadata', () => {
-      if (a.currentTime < START_AT) a.currentTime = START_AT;
+      if (a.currentTime < p.startAt) a.currentTime = p.startAt;
     });
+    p.el = a;
   }
-  return audio;
+  return p.el;
 }
 
-function fadeTheme(target: number, ms: number, done?: () => void) {
-  const a = themeEl();
-  cancelAnimationFrame(themeFade);
+function fadeTo(p: Player, target: number, ms: number, done?: () => void) {
+  const a = element(p);
+  cancelAnimationFrame(p.fade);
   const from = a.volume;
   const t0 = performance.now();
   const step = (now: number) => {
-    const k = Math.min(1, (now - t0) / ms);
+    const k = Math.max(0, Math.min(1, (now - t0) / ms));
     a.volume = Math.max(0, Math.min(1, from + (target - from) * k * k * (3 - 2 * k)));
-    if (k < 1) themeFade = requestAnimationFrame(step);
+    if (k < 1) p.fade = requestAnimationFrame(step);
     else done?.();
   };
-  themeFade = requestAnimationFrame(step);
+  p.fade = requestAnimationFrame(step);
+}
+
+function fadeOut(p: Player, ms: number) {
+  if (p.el && !p.el.paused) fadeTo(p, 0, ms, () => p.el?.pause());
 }
 
 function hookFirstGesture() {
@@ -70,17 +82,20 @@ function hookFirstGesture() {
 }
 
 async function playCurrent() {
+  const now = track;
+  const p = players[now];
+  fadeOut(players[now === 'theme' ? 'chapters' : 'theme'], 2500);
   try {
-    if (track === 'theme') {
-      const a = themeEl();
-      await a.play();
-      fadeTheme(THEME_VOLUME, 3500);
-    } else {
-      if (audio && !audio.paused) fadeTheme(0, 2500, () => audio?.pause());
-    }
+    await element(p).play();
   } catch {
-    hookFirstGesture(); // autoplay blocked: start on the first interaction
+    // autoplay blocked: start on the first interaction (ignore if the reader already moved on)
+    if (wanted && track === now && !document.hidden) hookFirstGesture();
+    return;
   }
+  // The reader may have switched track, muted or left the tab while it was loading.
+  if (!wanted || document.hidden) p.el?.pause();
+  else if (track === now) fadeTo(p, p.volume, 3500);
+  else fadeOut(p, 300);
 }
 
 export function musicPreference(): boolean {
@@ -105,11 +120,8 @@ export function setMusic(on: boolean) {
   } catch {
     // ignore
   }
-  if (on) {
-    void playCurrent();
-  } else {
-    if (audio && !audio.paused) fadeTheme(0, 700, () => audio?.pause());
-  }
+  if (on) void playCurrent();
+  else Object.values(players).forEach((p) => fadeOut(p, 700));
 }
 
 let started = false;
@@ -121,12 +133,10 @@ export function startMusicSoon(delayMs = 1500) {
   window.setTimeout(() => {
     if (wanted) void playCurrent();
   }, delayMs);
-  document.addEventListener('visibilitychange', () => {
-    if (!wanted) return;
-    if (document.hidden) {
-      audio?.pause();
-    } else {
-      void playCurrent();
-    }
-  });
 }
+
+// Silent while the tab / phone screen is away, back when the reader returns.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) Object.values(players).forEach((p) => p.el?.pause());
+  else if (wanted) void playCurrent();
+});

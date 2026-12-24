@@ -229,14 +229,14 @@ function KawkabApp() {
 
   useEffect(() => () => clearChoreographyTimers(), [clearChoreographyTimers]);
 
-  // Music follows the story: the original ambient score until the journey to the planet, then
+  // Music follows the story: one mix until the journey to the planet, then
   // the orchestral theme from the chapter "الرحلة إلى كوكب النسيان" onward.
   const journeyStartPage = useMemo(
     () => chapters.find((c) => c.title.includes('الرحلة إلى كوكب النسيان'))?.startPage ?? 195,
     [chapters]
   );
   useEffect(() => {
-    setMusicTrack(currentPage >= journeyStartPage ? 'theme' : 'ambient');
+    setMusicTrack(currentPage >= journeyStartPage ? 'theme' : 'chapters');
   }, [currentPage, journeyStartPage]);
 
   const backendKickedRef = useRef(false);
