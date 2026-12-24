@@ -10,20 +10,54 @@ export type MusicTrack = 'chapters' | 'theme';
 
 interface Player {
   url: string;
-  volume: number;
   /** Seconds skipped at the beginning (also when it loops). */
   startAt: number;
   el: HTMLAudioElement | null;
+  /** Only on iPhone/iPad, where a page can't change an audio element's volume directly. */
+  gain: GainNode | null;
+  /** Fade position 0–1, multiplied by the reader's volume. */
+  level: number;
   fade: number;
 }
 
 // Versioned by hand (not per build) so a site update doesn't make readers download the music
 // again: bump ?v= only when the file itself changes.
 const players: Record<MusicTrack, Player> = {
-  chapters: { url: `${import.meta.env.BASE_URL}audio/chapters.mp3?v=1`, volume: 0.68, startAt: 0, el: null, fade: 0 },
-  theme: { url: `${import.meta.env.BASE_URL}audio/theme.mp3?v=1`, volume: 0.68, startAt: 17, el: null, fade: 0 },
+  chapters: { url: `${import.meta.env.BASE_URL}audio/chapters.mp3?v=2`, startAt: 0, el: null, gain: null, level: 0, fade: 0 },
+  theme: { url: `${import.meta.env.BASE_URL}audio/theme.mp3?v=2`, startAt: 17, el: null, gain: null, level: 0, fade: 0 },
 };
 const PREF_KEY = 'kawkab-music';
+const VOLUME_KEY = 'kawkab-volume';
+const DEFAULT_VOLUME = 0.9;
+
+function readVolume(): number {
+  try {
+    const raw = localStorage.getItem(VOLUME_KEY);
+    const v = raw === null ? NaN : Number(raw);
+    return v >= 0 && v <= 1 ? v : DEFAULT_VOLUME;
+  } catch {
+    return DEFAULT_VOLUME;
+  }
+}
+let volume = readVolume(); // slider position, 0–1
+let audioCtx: AudioContext | null = null;
+
+function applyVolume(p: Player) {
+  // Hearing is not linear: the curve makes the slider feel even from bottom to top.
+  const v = Math.max(0, Math.min(1, p.level * Math.pow(volume, 1.5)));
+  if (p.gain) p.gain.gain.value = v;
+  else if (p.el) p.el.volume = v;
+}
+
+/** iPhone/iPad ignore element.volume, so there the sound goes through a gain node instead. */
+function routeThroughGain(p: Player, a: HTMLAudioElement) {
+  a.volume = 0.5;
+  if (Math.abs(a.volume - 0.5) < 0.01 || typeof AudioContext === 'undefined') return;
+  audioCtx ??= new AudioContext();
+  p.gain = audioCtx.createGain();
+  audioCtx.createMediaElementSource(a).connect(p.gain);
+  p.gain.connect(audioCtx.destination);
+}
 
 let wanted = false; // user preference + started
 let track: MusicTrack = 'chapters';
@@ -35,7 +69,7 @@ function element(p: Player): HTMLAudioElement {
     a.src = p.startAt ? `${p.url}#t=${p.startAt}` : p.url;
     a.loop = false; // looped manually so every repeat also skips the intro
     a.preload = 'none'; // nothing is downloaded until the track is needed
-    a.volume = 0;
+    routeThroughGain(p, a);
     a.addEventListener('ended', () => {
       a.currentTime = p.startAt;
       void a.play().catch(() => {});
@@ -44,18 +78,20 @@ function element(p: Player): HTMLAudioElement {
       if (a.currentTime < p.startAt) a.currentTime = p.startAt;
     });
     p.el = a;
+    applyVolume(p); // silent until it fades in
   }
   return p.el;
 }
 
 function fadeTo(p: Player, target: number, ms: number, done?: () => void) {
-  const a = element(p);
+  element(p);
   cancelAnimationFrame(p.fade);
-  const from = a.volume;
+  const from = p.level;
   const t0 = performance.now();
   const step = (now: number) => {
     const k = Math.max(0, Math.min(1, (now - t0) / ms));
-    a.volume = Math.max(0, Math.min(1, from + (target - from) * k * k * (3 - 2 * k)));
+    p.level = from + (target - from) * k * k * (3 - 2 * k);
+    applyVolume(p);
     if (k < 1) p.fade = requestAnimationFrame(step);
     else done?.();
   };
@@ -86,7 +122,9 @@ async function playCurrent() {
   const p = players[now];
   fadeOut(players[now === 'theme' ? 'chapters' : 'theme'], 2500);
   try {
-    await element(p).play();
+    const playing = element(p).play();
+    if (audioCtx && audioCtx.state !== 'running') void audioCtx.resume().catch(() => {});
+    await playing;
   } catch {
     // autoplay blocked: start on the first interaction (ignore if the reader already moved on)
     if (wanted && track === now && !document.hidden) hookFirstGesture();
@@ -94,7 +132,7 @@ async function playCurrent() {
   }
   // The reader may have switched track, muted or left the tab while it was loading.
   if (!wanted || document.hidden) p.el?.pause();
-  else if (track === now) fadeTo(p, p.volume, 3500);
+  else if (track === now) fadeTo(p, 1, p.level > 0.5 ? 400 : 2500);
   else fadeOut(p, 300);
 }
 
@@ -103,6 +141,21 @@ export function musicPreference(): boolean {
     return localStorage.getItem(PREF_KEY) !== 'off';
   } catch {
     return true;
+  }
+}
+
+export function musicVolume(): number {
+  return volume;
+}
+
+/** Reader's volume slider (0–1): heard immediately and remembered for the next visit. */
+export function setMusicVolume(v: number) {
+  volume = Math.max(0, Math.min(1, v));
+  Object.values(players).forEach(applyVolume);
+  try {
+    localStorage.setItem(VOLUME_KEY, String(volume));
+  } catch {
+    // ignore
   }
 }
 

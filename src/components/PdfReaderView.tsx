@@ -13,6 +13,8 @@ import {
   Maximize2,
   Minimize2,
 } from 'lucide-react';
+import { VolumeSlider } from './VolumeSlider';
+import { musicVolume, setMusicVolume } from '../lib/music';
 import { FullScreenPage } from './FullScreenPage';
 import { getRenderedPage, paintPage, PAPER_TONE, prerenderPages, type PdfDocumentHandle } from '../lib/pdfEngine';
 import type { ChapterDefinition, PaperTint } from '../lib/types';
@@ -79,6 +81,39 @@ export function PdfReaderView({
   const [pageTurnAnim, setPageTurnAnim] = useState<'none' | 'next' | 'prev'>('none');
   const [endCardHidden, setEndCardHidden] = useState(false);
   const { isDesktop } = useViewMode();
+  // Volume panel, opened by the music button and placed right above it.
+  const [volume, setVolume] = useState(musicVolume);
+  const [volumeX, setVolumeX] = useState<number | null>(null); // panel centre inside the dock, or closed
+  const dockRef = useRef<HTMLDivElement | null>(null);
+  const volumeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const toggleVolumePanel = () => {
+    const dock = dockRef.current?.getBoundingClientRect();
+    const btn = volumeBtnRef.current?.getBoundingClientRect();
+    if (!dock || !btn || volumeX !== null) return setVolumeX(null);
+    setVolumeX(btn.left + btn.width / 2 - dock.left);
+  };
+  const changeVolume = (v: number) => {
+    setVolume(v);
+    setMusicVolume(v);
+    if (v > 0 && !audioEnabled) onToggleAudio(); // moving the slider up also turns the music on
+  };
+  const volumeOpen = volumeX !== null;
+  useEffect(() => {
+    if (!volumeOpen) return;
+    const close = () => setVolumeX(null);
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.('[data-volume]')) close();
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', close);
+    };
+  }, [volumeOpen]);
   // Phones: the page covers the entire screen. Laptops: the 3D page fits the screen height.
   const fillPhone = present && !!pdfDoc && (!isDesktop || window.innerWidth < window.innerHeight * 0.8);
   // When WebGL is available the 3D book itself shows the pages; this component only lays them out.
@@ -635,6 +670,7 @@ export function PdfReaderView({
 
       {/* Collapsible Unified Bottom Dock */}
       <div
+        ref={dockRef}
         className={`fixed left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 max-w-[95vw] ${present ? 'hidden' : ''}`}
         style={{ bottom: 'calc(env(safe-area-inset-bottom) + 12px)' }}
       >
@@ -656,6 +692,25 @@ export function PdfReaderView({
             </>
           )}
         </button>
+
+        {dockOpen && volumeX !== null && (
+          <div
+            data-volume
+            className="absolute z-10 bottom-[calc(100%-24px)] -translate-x-1/2 flex flex-col items-center gap-1 px-1.5 pt-2.5 pb-1.5 rounded-2xl bg-[#0B0F17] border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.75)]"
+            style={{ left: volumeX }}
+          >
+            <span className="text-[11px] text-[#D6DEEC] tabular-nums">{audioEnabled ? Math.round(volume * 100) : 0}%</span>
+            <VolumeSlider value={audioEnabled ? volume : 0} onChange={changeVolume} />
+            <button
+              type="button"
+              onClick={() => (audioEnabled || volume > 0 ? onToggleAudio() : changeVolume(0.5))}
+              aria-label={audioEnabled ? 'كتم الموسيقى' : 'تشغيل الموسيقى'}
+              className="px-2 py-1.5 rounded-lg text-[11px] text-[#CBD4E3] hover:text-white hover:bg-white/10 cursor-pointer whitespace-nowrap"
+            >
+              {audioEnabled ? 'كتم' : 'تشغيل'}
+            </button>
+          </div>
+        )}
 
         {dockOpen && (
           <div className="flex items-center gap-0.5 sm:gap-2 px-2 sm:px-3 py-1.5 sm:py-2 rounded-2xl bg-[#0B0F17]/95 border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.75)] overflow-x-auto max-w-[95vw]">
@@ -728,15 +783,19 @@ export function PdfReaderView({
 
             <button
               type="button"
-              onClick={onToggleAudio}
-              title={audioEnabled ? 'كتم الصوت والأجواء' : 'تشغيل موسيقى الفضاء وصوت الصفحات'}
+              ref={volumeBtnRef}
+              data-volume
+              onClick={toggleVolumePanel}
+              title="صوت الموسيقى"
+              aria-label="صوت الموسيقى"
+              aria-expanded={volumeOpen}
               className={`p-1.5 sm:p-2 rounded-lg transition-colors cursor-pointer shrink-0 ${
                 audioEnabled
                   ? 'text-[#56C2E8] bg-[#56C2E8]/14 hover:bg-[#56C2E8]/22'
                   : 'text-[#94A0B4] hover:text-white hover:bg-white/10'
               }`}
             >
-              {audioEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+              {audioEnabled && volume > 0 ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
             </button>
 
 
