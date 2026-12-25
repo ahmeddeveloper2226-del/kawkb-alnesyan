@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#020306" />
+    <meta name="robots" content="noindex" />
+    <script>
+/*
+ * Keeps every visitor on the newest version without a manual refresh.
+ * vite.config.ts pastes this script inside index.html and guide.html (inline, so it can't go stale
+ * on its own) and stamps the build id. GitHub Pages lets browsers keep a page for 10 minutes and
+ * phones keep tabs open for days, so it checks on open, when the reader comes back to the tab, when
+ * the connection returns, and every few minutes.
+ */
+(function () {
+  var BUILD = 'my2iedh8';
+  if (BUILD.charAt(0) === '%' || location.hostname === 'localhost') return; // dev server
+  var openedAt = Date.now();
+  var checking = false;
+  var pending = false; // a newer version is downloaded; waiting for a polite moment
+  var leaving = false;
+  var retries = 0;
+
+  var store = {
+    get: function (k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { sessionStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  };
+  var time = function (id) { return parseInt(id, 36) || 0; }; // ids are build times in base 36
+
+  // Tidy the ?v=… that older versions added to the address.
+  try {
+    var clean = new URL(location.href);
+    if (clean.searchParams.has('v')) {
+      clean.searchParams.delete('v');
+      history.replaceState(history.state, '', clean.toString());
+    }
+  } catch (e) {}
+
+  /** Never interrupt someone who is writing (a review, the author studio). */
+  function writing() {
+    if (location.hash.indexOf('#/admin') === 0) return true;
+    var fields = document.querySelectorAll('textarea');
+    for (var i = 0; i < fields.length; i++) if (fields[i].value.trim()) return true;
+    return false;
+  }
+
+  function apply() {
+    if (!pending || leaving || writing()) return;
+    var key = 'kawkab-reloads-' + pending;
+    var n = Number(store.get(key) || 0);
+    if (n >= 3 || !store.set(key, String(n + 1))) return; // can never loop
+    if (window.__kawkabReading) store.set('kawkab-resume', String(window.__kawkabReading));
+    leaving = true; // reloading also fires visibilitychange: don't count it twice
+    location.reload();
+  }
+
+  function check(applyNow) {
+    if (pending) return applyNow && apply();
+    if (checking) return;
+    checking = true;
+    fetch((window.__kawkabBase || './') + 'version.json?ts=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (v) {
+        if (!v || time(v.build) <= time(BUILD)) return;
+        // Refresh the browser's saved copy of this page, and make sure the server really hands out
+        // the new one already (right after publishing it can still send the old page).
+        return fetch(location.pathname + location.search, { cache: 'reload' })
+          .then(function (r) { return r.text(); })
+          .then(function (html) {
+            if (html.indexOf(v.build) < 0) {
+              if (retries++ < 20) setTimeout(function () { check(applyNow); }, 15000);
+              return;
+            }
+            pending = v.build;
+            // Just opened, or just came back: switch now. In the middle of reading: wait until the
+            // reader leaves the tab for a moment.
+            if (applyNow || document.hidden || Date.now() - openedAt < 8000) apply();
+          });
+      })
+      .catch(function () {}) // offline: the next check will find it
+      .then(function () { checking = false; });
+  }
+  window.__kawkabUpdate = function () { check(true); };
+
+  check(true);
+  var hiddenAt = 0;
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      apply();
+    } else {
+      check(Date.now() - hiddenAt > 5000);
+    }
+  });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) check(true); });
+  window.addEventListener('online', function () { check(false); });
+  setInterval(function () { if (!document.hidden) check(false); }, 5 * 60 * 1000);
+})();
+</script>
+    <title>دليل القارئ — كوكب النسيان</title>
+    <link rel="preload" as="image" href="./guide.webp" type="image/webp" fetchpriority="high" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: #020306;
+        color: #e8ecf2;
+        font-family: 'IBM Plex Sans Arabic', 'Segoe UI', system-ui, sans-serif;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 100dvh;
+        padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+        box-sizing: border-box;
+        gap: 14px;
+      }
+      /* Laptop/PC: large, as wide as comfortable reading allows (the page scrolls if taller) */
+      .guide {
+        display: block;
+        width: min(94vw, 1000px);
+        height: auto;
+        border-radius: 14px;
+        box-shadow: 0 30px 90px rgba(0, 0, 0, 0.7);
+        opacity: 0;
+        transition: opacity 0.5s ease-out;
+      }
+      .guide.ready {
+        opacity: 1;
+      }
+      /* Phones: edge to edge, filling the screen */
+      @media (max-width: 760px) {
+        body {
+          padding: 0 0 max(16px, env(safe-area-inset-bottom));
+          justify-content: flex-start;
+        }
+        .guide {
+          width: 100vw;
+          border-radius: 0;
+          box-shadow: none;
+        }
+      }
+      /* ---------- Phone: the guide rebuilt as real text, filling the whole screen ---------- */
+      .m { display: none; }
+      @media (max-width: 760px) {
+        body { padding: 0; gap: 0; justify-content: flex-start; }
+        picture, body > .start { display: none; }
+        .m {
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          gap: 10px;
+          width: 100vw;
+          min-height: 100dvh;
+          box-sizing: border-box;
+          padding: max(18px, env(safe-area-inset-top)) 14px max(18px, env(safe-area-inset-bottom));
+          background: #020306 url('./sky.webp') center top / cover no-repeat;
+          overflow: hidden;
+        }
+        .m::after {
+          content: '';
+          position: absolute;
+          inset: auto 0 0 0;
+          height: 46%;
+          /* one moon horizon (no repetition), fading into the shadowed ground below */
+          /* one continuous moon surface (single image, no repetition) */
+          background: url('./guide-moon.webp') center top / cover no-repeat;
+          z-index: 0;
+        }
+        .m > * { position: relative; z-index: 1; }
+        .panel {
+          background: rgba(10, 14, 22, 0.72);
+          border: 1px solid rgba(220, 230, 244, 0.28);
+          border-radius: 16px;
+          box-shadow: inset 0 0 0 4px rgba(10, 14, 22, 0.5), inset 0 0 0 5px rgba(220, 230, 244, 0.12);
+          padding: 14px 14px;
+          line-height: 1.6;
+          font-size: clamp(12.5px, 3.45vw, 15px);
+        }
+        .m h1 {
+          margin: 0 0 6px;
+          text-align: center;
+          font-family: 'Amiri', serif;
+          font-size: clamp(20px, 6vw, 26px);
+          color: #fff;
+        }
+        .m h2 {
+          margin: 0 0 8px;
+          text-align: center;
+          font-size: clamp(16px, 4.6vw, 19px);
+          color: #f3dfb0;
+        }
+        .m p { margin: 0 0 8px; color: #e8ecf2; }
+        .m ol { margin: 6px 0 0; padding-inline-start: 22px; }
+        .m li { margin-bottom: 5px; color: #e8ecf2; }
+        .m b { color: #f3dfb0; }
+        .m .sign { text-align: center; color: #e8c98a; margin: 6px 0 0; }
+        .m .end { text-align: center; color: #e8ecf2; }
+        .m .start { align-self: center; }
+      }
+      .start {
+        display: inline-block;
+        padding: 10px 22px;
+        border-radius: 10px;
+        color: #fff;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 600;
+        /* deeper burnt orange: white text stays readable (≥4.5:1) */
+        background: linear-gradient(180deg, #c94a1f 0%, #b23f17 100%);
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+      }
+      .start:hover {
+        filter: brightness(1.06);
+      }
+    </style>
+  </head>
+  <body>
+    <picture>
+      <source srcset="./guide.webp" type="image/webp" />
+      <img
+        class="guide"
+        src="./guide.jpg"
+        width="864"
+        height="1152"
+        decoding="async"
+        onload="this.classList.add('ready')"
+        alt="قبل أن تبدأ رحلتك إلى كوكب النسيان: أهلًا بك أيها القارئ. ١- تسجيل الدخول: يجب عليك تسجيل الدخول أولًا حتى تتمكن من الوصول إلى الرواية وبدء القراءة. ٢- نريد أن نسمع رأيك: كل 100 صفحة ستظهر لك نافذة تقييم إلزامية. ٣- الموسيقى المصاحبة: ستجد موسيقى تعمل تلقائيًا أثناء القراءة، ويمكنك إيقافها في أي وقت. ٤- إضاءة الصفحات: يمكنك التحكم في لون إضاءة الصفحات. وأخيرًا، لا تنس أن تخبرنا برأيك! — أحمد وسام، مؤلف رواية كوكب النسيان"
+      />
+    </picture>
+    <a class="start" href="./">ابدأ الرحلة</a>
+    <main class="m" dir="rtl">
+      <section class="panel">
+        <h1>🚀 قبل أن تبدأ رحلتك إلى كوكب النسيان...</h1>
+        <h2>أهلًا بك أيها القارئ!</h2>
+        <p>يسعدنا انضمامك إلينا لخوض هذه الرحلة، ولكن قبل أن تبدأ، إليك بعض التعليمات البسيطة للاستمتاع بتجربتك على الموقع:</p>
+        <ol>
+          <li><b>تسجيل الدخول:</b> يجب عليك تسجيل الدخول أولًا حتى تتمكن من الوصول إلى الرواية وبدء القراءة.</li>
+          <li><b>نريد أن نسمع رأيك!</b> كل 100 صفحة ستظهر لك نافذة تقييم إلزامية، ننتظر فيها رأيك وانطباعك عمّا قرأته. رأيك يهمنا ويساعدنا على تقديم تجربة أفضل لك.</li>
+          <li><b>الموسيقى المصاحبة 🎵</b> ستجد موسيقى تعمل تلقائيًا أثناء القراءة لتضيف أجواءً مميزة إلى رحلتك، ويمكنك إيقافها في أي وقت من خلال زر التحكم بالموسيقى.</li>
+          <li><b>إضاءة الصفحات 💡</b> يمكنك تخصيص تجربة القراءة كما تحب، والتحكم في لون إضاءة الصفحات واختيار اللون الذي يناسب راحتك.</li>
+        </ol>
+      </section>
+      <section class="panel end">
+        <h2>وأخيرًا، لا تنسَ أن تخبرنا برأيك!</h2>
+        <p>ننتظر تقييمك للرواية، وكذلك انطباعك عن تجربة القراءة والموقع. فملاحظاتك واقتراحاتك تعني لنا الكثير، ونسعد بأن تكون جزءًا من تطوير هذه التجربة. نتمنى لك رحلة ممتعة... ولا تنسَ، ليس كل ما تراه على هذا الكوكب هو الحقيقة!</p>
+        <p class="sign">أحمد وسام — مؤلف رواية كوكب النسيان</p>
+      </section>
+      <a class="start" href="./">ابدأ الرحلة</a>
+    </main>
+  </body>
+</html>

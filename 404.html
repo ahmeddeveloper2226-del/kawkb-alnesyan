@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ar" dir="rtl" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#020306" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2714%27 fill=%27%23E8ECF2%27/%3E%3Cellipse cx=%2732%27 cy=%2732%27 rx=%2728%27 ry=%278%27 fill=%27none%27 stroke=%27%23E85D2A%27 stroke-width=%273%27 transform=%27rotate(-18 32 32)%27/%3E%3C/svg%3E" />
+    <title>كوكب النسيان — رواية أحمد وسام</title>
+    <meta
+      name="description"
+      content="تجربة قراءة سينمائية ثلاثية الأبعاد وقارئ PDF مدمج لرواية كوكب النسيان للكاتب أحمد وسام."
+    />
+    <meta property="og:title" content="كوكب النسيان — رواية أحمد وسام" />
+    <meta
+      property="og:description"
+      content="حين يصبح الهروب من الذكريات مغامرة إلى ما وراء حدود الكون. اقرأ الرواية داخل كتاب سحري ثلاثي الأبعاد مع قارئ PDF مدمج."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Fonts load without blocking the first paint -->
+    <link
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap"
+      onload="this.onload=null;this.rel='stylesheet'"
+    />
+    <!-- Start the heavy downloads (ship model + sky) immediately, in parallel with the JS bundle.
+         Must match src/lib/device.ts -->
+    <script>
+/*
+ * Keeps every visitor on the newest version without a manual refresh.
+ * vite.config.ts pastes this script inside index.html and guide.html (inline, so it can't go stale
+ * on its own) and stamps the build id. GitHub Pages lets browsers keep a page for 10 minutes and
+ * phones keep tabs open for days, so it checks on open, when the reader comes back to the tab, when
+ * the connection returns, and every few minutes.
+ */
+(function () {
+  var BUILD = 'my2iedh8';
+  if (BUILD.charAt(0) === '%' || location.hostname === 'localhost') return; // dev server
+  var openedAt = Date.now();
+  var checking = false;
+  var pending = false; // a newer version is downloaded; waiting for a polite moment
+  var leaving = false;
+  var retries = 0;
+
+  var store = {
+    get: function (k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { sessionStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  };
+  var time = function (id) { return parseInt(id, 36) || 0; }; // ids are build times in base 36
+
+  // Tidy the ?v=… that older versions added to the address.
+  try {
+    var clean = new URL(location.href);
+    if (clean.searchParams.has('v')) {
+      clean.searchParams.delete('v');
+      history.replaceState(history.state, '', clean.toString());
+    }
+  } catch (e) {}
+
+  /** Never interrupt someone who is writing (a review, the author studio). */
+  function writing() {
+    if (location.hash.indexOf('#/admin') === 0) return true;
+    var fields = document.querySelectorAll('textarea');
+    for (var i = 0; i < fields.length; i++) if (fields[i].value.trim()) return true;
+    return false;
+  }
+
+  function apply() {
+    if (!pending || leaving || writing()) return;
+    var key = 'kawkab-reloads-' + pending;
+    var n = Number(store.get(key) || 0);
+    if (n >= 3 || !store.set(key, String(n + 1))) return; // can never loop
+    if (window.__kawkabReading) store.set('kawkab-resume', String(window.__kawkabReading));
+    leaving = true; // reloading also fires visibilitychange: don't count it twice
+    location.reload();
+  }
+
+  function check(applyNow) {
+    if (pending) return applyNow && apply();
+    if (checking) return;
+    checking = true;
+    fetch((window.__kawkabBase || './') + 'version.json?ts=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (v) {
+        if (!v || time(v.build) <= time(BUILD)) return;
+        // Refresh the browser's saved copy of this page, and make sure the server really hands out
+        // the new one already (right after publishing it can still send the old page).
+        return fetch(location.pathname + location.search, { cache: 'reload' })
+          .then(function (r) { return r.text(); })
+          .then(function (html) {
+            if (html.indexOf(v.build) < 0) {
+              if (retries++ < 20) setTimeout(function () { check(applyNow); }, 15000);
+              return;
+            }
+            pending = v.build;
+            // Just opened, or just came back: switch now. In the middle of reading: wait until the
+            // reader leaves the tab for a moment.
+            if (applyNow || document.hidden || Date.now() - openedAt < 8000) apply();
+          });
+      })
+      .catch(function () {}) // offline: the next check will find it
+      .then(function () { checking = false; });
+  }
+  window.__kawkabUpdate = function () { check(true); };
+
+  check(true);
+  var hiddenAt = 0;
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      apply();
+    } else {
+      check(Date.now() - hiddenAt > 5000);
+    }
+  });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) check(true); });
+  window.addEventListener('online', function () { check(false); });
+  setInterval(function () { if (!document.hidden) check(false); }, 5 * 60 * 1000);
+})();
+</script>
+    <script>
+      (function () {
+        var phone =
+          (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+          Math.min(screen.width, screen.height) < 820;
+        window.__KAWKAB_PHONE__ = phone;
+        if (location.hash.indexOf('#/admin') === 0) return;
+        var add = function (href, as, type) {
+          var l = document.createElement('link');
+          l.rel = 'preload';
+          l.href = href;
+          l.as = as;
+          if (type) l.type = type;
+          if (as === 'fetch') l.crossOrigin = 'anonymous';
+          l.setAttribute('fetchpriority', 'high');
+          document.head.appendChild(l);
+        };
+        add('./sky.webp?v=my2iedh8', 'image', 'image/webp'); // same assets on phone and PC
+        add('./models/ship.glb?v=my2iedh8', 'fetch');
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/main-CAAdSyVf.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/src-J2QWbd4z.js">
+    <link rel="modulepreload" crossorigin href="./assets/three-BVFMoCHH.js">
+    <link rel="modulepreload" crossorigin href="./assets/timeout-Cnbuee0i.js">
+    <link rel="stylesheet" crossorigin href="./assets/src-CWx3SPCD.css">
+  </head>
+  <body class="bg-[#05070B] text-[#E8ECF2] antialiased selection:bg-[#E85D2A]/40 selection:text-white">
+    <div id="root"></div>
+  </body>
+</html>
