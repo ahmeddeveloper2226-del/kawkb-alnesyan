@@ -5,7 +5,6 @@ import {
   ChevronRight,
   ChevronUp,
   Lock,
-  MessageSquare,
   RotateCcw,
   Sparkles,
   Volume2,
@@ -34,14 +33,12 @@ interface PdfReaderViewProps {
   zoom: number;
   paperTint: PaperTint;
   audioEnabled: boolean;
-  reviewCountForChapter: number;
   onChangePage: (page: number) => void;
   onTriggerChapterGate: (chapter: ChapterDefinition) => void;
   onChangeZoom: (nextZoom: number) => void;
   onChangeTint: (tint: PaperTint) => void;
   onToggleAudio: () => void;
   onReplayIntro: () => void;
-  onOpenCommunity: (chapterId: string) => void;
   onNextChapterFlip: (chapter: ChapterDefinition) => void;
   /** Full-screen reading (Chrome-PDF 'present' on laptops, full-screen page on phones). */
   present: boolean;
@@ -60,14 +57,12 @@ export function PdfReaderView({
   zoom,
   paperTint,
   audioEnabled,
-  reviewCountForChapter,
   onChangePage,
   onTriggerChapterGate,
   onChangeZoom,
   onChangeTint,
   onToggleAudio,
   onReplayIntro,
-  onOpenCommunity,
   onNextChapterFlip,
   present,
   onTogglePresent,
@@ -381,14 +376,6 @@ export function PdfReaderView({
 
         <div className="flex items-center gap-4 shrink-0">
           <span className="tabular-nums whitespace-nowrap">{pageLabel}</span>
-          <button
-            type="button"
-            onClick={() => onOpenCommunity(currentChapter.id)}
-            className="flex items-center gap-1.5 text-[#D6DEEC] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span className="tabular-nums">التعليقات ({reviewCountForChapter})</span>
-          </button>
         </div>
       </div>
 
@@ -633,7 +620,7 @@ export function PdfReaderView({
                 أتممت قراءة فصول هذه النسخة من كوكب النسيان
               </p>
               <p className="text-xs sm:text-sm text-[#A8B4C8] leading-relaxed">
-                اترك تقييمك وتعليقك الختامي ليظهر ضمن آراء القراء.
+                اترك تقييمك وتعليقك الختامي ليصل إلى المؤلف.
               </p>
               <button
                 type="button"

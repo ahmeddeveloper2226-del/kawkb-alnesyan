@@ -2,7 +2,7 @@
 
 ## 1. Data Invariants
 1. Every document in `chapterReviews` MUST use the deterministic ID `{chapterId}_{userId}` where `userId == request.auth.uid`.
-2. `chapterReviews` MUST NOT store email addresses, phone numbers, or any private PII. Only `displayName`, optional `photoURL`, `rating` (int 1..5), `comment` (5..1000 chars), and chapter metadata are allowed.
+2. `chapterReviews` MUST NOT store email addresses, phone numbers, or any private PII. Only `displayName`, optional `photoURL`, `rating` (int 1..5), `comment` (5..1000 chars), and chapter metadata are allowed. Only the admin login (`isAdmin()`) can list reviews; a reader can only `get` their own.
 3. Creating or updating a `chapterReviews` document requires a verified authenticated user (`request.auth.token.email_verified == true`), strict key allowlisting (`hasAll` + `hasOnly`), and server timestamps (`request.time`).
 4. `userProgress/{userId}` is strictly private (`get`, `create`, `update` allowed only when `request.auth.uid == userId`). `list` and `delete` are forbidden.
 5. Unlocking a chapter beyond order `1` in `userProgress/{userId}` requires atomically verifying that a review exists (or will exist after the batch via `existsAfter`) for `{lastUnlockedByChapterId}_{request.auth.uid}`.

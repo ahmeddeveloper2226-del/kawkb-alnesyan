@@ -360,67 +360,6 @@ export async function revertOfficialNovelToPreview(
   }
 }
 
-export async function fetchAllChapterReviews(): Promise<ChapterReview[]> {
-  const path = 'chapterReviews';
-  try {
-    const q = query(
-      collection(db, path),
-      where('rating', '>=', 1),
-      where('rating', '<=', 5),
-      orderBy('rating'),
-      limit(150)
-    );
-    const snap = await getDocs(q);
-    const items: ChapterReview[] = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        chapterId: String(data.chapterId ?? ''),
-        chapterOrder: Number(data.chapterOrder ?? 1),
-        chapterTitle: String(data.chapterTitle ?? ''),
-        userId: String(data.userId ?? ''),
-        displayName: String(data.displayName ?? 'قارئ'),
-        photoURL: typeof data.photoURL === 'string' && data.photoURL ? data.photoURL : undefined,
-        rating: Number(data.rating ?? 5),
-        comment: String(data.comment ?? ''),
-        createdAt: toDate(data.createdAt),
-        updatedAt: toDate(data.updatedAt),
-      };
-    });
-    items.sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
-    return items;
-  } catch {
-    try {
-      const fallbackQ = query(
-        collection(db, path),
-        where('chapterId', '!=', ''),
-        limit(150)
-      );
-      const snap = await getDocs(fallbackQ);
-      const items: ChapterReview[] = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          chapterId: String(data.chapterId ?? ''),
-          chapterOrder: Number(data.chapterOrder ?? 1),
-          chapterTitle: String(data.chapterTitle ?? ''),
-          userId: String(data.userId ?? ''),
-          displayName: String(data.displayName ?? 'قارئ'),
-          photoURL: typeof data.photoURL === 'string' && data.photoURL ? data.photoURL : undefined,
-          rating: Number(data.rating ?? 5),
-          comment: String(data.comment ?? ''),
-          createdAt: toDate(data.createdAt),
-          updatedAt: toDate(data.updatedAt),
-        };
-      });
-      items.sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
-      return items;
-    } catch (innerError) {
-      handleFirestoreError(innerError, OperationType.LIST, path);
-    }
-  }
-}
-
 export async function fetchUserProgress(uid: string): Promise<UserProgress | null> {
   const safeUid = sanitizeId(uid, 128);
   const path = `userProgress/${safeUid}`;
@@ -630,13 +569,36 @@ export async function closeAdmin(): Promise<void> {
   await signOut(getAuth(adminApp()));
 }
 
+/** Every reader's rating and comment. The rules let only the admin login read them. */
+export async function fetchAllChapterReviews(): Promise<ChapterReview[]> {
+  await isAdminOpen(); // restores the panel's login in this tab
+  const snap = await getDocs(query(collection(getFirestore(adminApp()), 'chapterReviews'), limit(5000)));
+  return snap.docs
+    .map((d) => {
+      const r = d.data();
+      return {
+        id: d.id,
+        chapterId: String(r.chapterId ?? ''),
+        chapterOrder: Number(r.chapterOrder ?? 1),
+        chapterTitle: String(r.chapterTitle ?? ''),
+        userId: String(r.userId ?? ''),
+        displayName: String(r.displayName ?? 'قارئ'),
+        rating: Number(r.rating ?? 0),
+        comment: String(r.comment ?? ''),
+        createdAt: toDate(r.createdAt),
+        updatedAt: toDate(r.updatedAt),
+      };
+    })
+    .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
+}
+
 /** Everything the admin panel shows. The rules let only the admin login read it. */
 export async function fetchAdminData(): Promise<AdminData> {
   const db = getFirestore(adminApp());
   const [visitors, progress, reviews] = await Promise.all([
     getDocs(query(collection(db, 'visitors'), orderBy('lastSeen', 'desc'), limit(5000))),
     getDocs(query(collection(db, 'userProgress'), limit(5000))),
-    getDocs(query(collection(db, 'chapterReviews'), limit(5000))),
+    fetchAllChapterReviews(),
   ]);
   const numbers = (m: unknown): Record<string, number> => (m && typeof m === 'object' ? (m as Record<string, number>) : {});
   return {
@@ -668,20 +630,6 @@ export async function fetchAdminData(): Promise<AdminData> {
         updatedAt: toDate(p.updatedAt),
       };
     }),
-    reviews: reviews.docs.map((d) => {
-      const r = d.data();
-      return {
-        id: d.id,
-        chapterId: String(r.chapterId ?? ''),
-        chapterOrder: Number(r.chapterOrder ?? 1),
-        chapterTitle: String(r.chapterTitle ?? ''),
-        userId: String(r.userId ?? ''),
-        displayName: String(r.displayName ?? 'قارئ'),
-        rating: Number(r.rating ?? 0),
-        comment: String(r.comment ?? ''),
-        createdAt: toDate(r.createdAt),
-        updatedAt: toDate(r.updatedAt),
-      };
-    }),
+    reviews,
   };
 }

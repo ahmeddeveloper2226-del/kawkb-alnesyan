@@ -16,8 +16,6 @@ interface ChapterGateModalProps {
   chapter: ChapterDefinition;
   nextChapter: ChapterDefinition | null;
   user: User | null;
-  existingRating?: number;
-  existingComment?: string;
   isSubmitting: boolean;
   errorMessage: string | null;
   onClose: () => void;
@@ -29,17 +27,15 @@ export function ChapterGateModal({
   chapter,
   nextChapter,
   user,
-  existingRating = 5,
-  existingComment = '',
   isSubmitting,
   errorMessage,
   onClose,
   onSignIn,
   onSubmit,
 }: ChapterGateModalProps) {
-  const [rating, setRating] = useState(existingRating || 5);
+  const [rating, setRating] = useState(5);
   const [hoverRating, setHoverRating] = useState(0);
-  const [comment, setComment] = useState(existingComment);
+  const [comment, setComment] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
 
@@ -167,7 +163,7 @@ export function ChapterGateModal({
                 value={comment}
                 onChange={(e) => setComment(e.target.value.slice(0, REVIEW_MAX_COMMENT))}
                 rows={4}
-                placeholder="اكتب شعورك حول يحيى وأحداث ما قرأته ليشاركه القراء..."
+                placeholder="اكتب شعورك حول يحيى وأحداث ما قرأته ليصل إلى المؤلف..."
                 className="w-full rounded-xl bg-[#0A0E16] border border-white/12 focus:border-[#E85D2A]/80 focus:outline-none px-4 py-3 text-sm text-[#E8ECF2] placeholder:text-[#5B667A] leading-relaxed resize-none"
               />
             </div>

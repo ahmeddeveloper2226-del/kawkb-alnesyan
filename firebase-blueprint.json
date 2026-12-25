@@ -103,7 +103,7 @@
   "firestore": {
     "/chapterReviews/{reviewId}": {
       "schema": { "$ref": "#/entities/ChapterReview" },
-      "description": "Publicly readable community reviews and star ratings per chapter."
+      "description": "Star ratings and comments per section. Only the admin login can list them; a reader can only get their own."
     },
     "/userProgress/{userId}": {
       "schema": { "$ref": "#/entities/UserProgress" },

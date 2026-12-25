@@ -4,7 +4,7 @@ import type { User } from 'firebase/auth';
 import { LogOut, Monitor, Smartphone, User as UserIcon } from 'lucide-react';
 import { ChapterGateModal } from './components/ChapterGateModal';
 import { CinematicIntro } from './components/CinematicIntro';
-import { CommunityDrawer } from './components/CommunityDrawer';
+import { ChaptersDrawer } from './components/ChaptersDrawer';
 import { CosmicStage } from './components/CosmicStage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PdfReaderView } from './components/PdfReaderView';
@@ -126,8 +126,7 @@ function KawkabApp() {
   useEffect(() => setVisitPerson(user), [user]);
   const [unlockedChapterOrder, setUnlockedChapterOrder] = useState(() => gateIndexForPage(resumePage ?? 1));
   const [hasExistingProgress, setHasExistingProgress] = useState(false);
-  const [reviews, setReviews] = useState<ChapterReview[]>([]);
-  const [loadingReviews, setLoadingReviews] = useState(true);
+  const [reviews, setReviews] = useState<ChapterReview[]>([]); // author studio only
   const [toast, setToast] = useState<string | null>(null);
 
   // PDF Engine state
@@ -201,8 +200,6 @@ function KawkabApp() {
   const [gateSubmitting, setGateSubmitting] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<'chapters' | 'reviews'>('chapters');
-  const [reviewFilterId, setReviewFilterId] = useState<string | 'all'>('all');
 
   // Tips card, once per opening of the site (not after an automatic update mid-reading).
   const [tipsOpen, setTipsOpen] = useState(!resumePage);
@@ -358,23 +355,11 @@ function KawkabApp() {
     return () => unsub();
   }, []);
 
-  // Load community reviews
-  const refreshReviews = useCallback(async () => {
-    setLoadingReviews(true);
-    try {
-      const list = await withTimeout(fetchAllChapterReviews(), 9000);
-      setReviews(list);
-    } catch {
-      // keep empty list gracefully
-    } finally {
-      setLoadingReviews(false);
-    }
-  }, []);
-
+  // Ratings and comments are for the admin only: loaded in the author studio, never for readers.
   useEffect(() => {
-    if (!authReady) return;
-    void refreshReviews();
-  }, [authReady, refreshReviews]);
+    if (!isAdminRoute) return;
+    withTimeout(fetchAllChapterReviews(), 9000).then(setReviews, () => {});
+  }, [isAdminRoute]);
 
   // Load official published PDF (from Firestore + IndexedDB cache) or fallback to built-in Arabic preview
   useEffect(() => {
@@ -468,11 +453,6 @@ function KawkabApp() {
     const idx = chapters.findIndex((c) => c.id === currentChapter.id);
     return idx >= 0 && idx < chapters.length - 1 ? chapters[idx + 1] : null;
   }, [chapters, currentChapter]);
-
-  const reviewCountForChapter = useMemo(
-    () => reviews.filter((r) => r.chapterId === currentChapter.id).length,
-    [reviews, currentChapter.id]
-  );
 
   const pageSaveTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -597,7 +577,7 @@ function KawkabApp() {
     const nextStartPage = hasNext ? gateChapter.endPage + 1 : currentPage;
 
     try {
-      const savedReview = await submitChapterReviewAndUnlock(user, {
+      await submitChapterReviewAndUnlock(user, {
         chapterId: gateChapter.id,
         chapterOrder: gateChapter.order,
         chapterTitle: gateChapter.title,
@@ -611,10 +591,6 @@ function KawkabApp() {
 
       setHasExistingProgress(true);
       setUnlockedChapterOrder(nextUnlock);
-      setReviews((prev) => {
-        const filtered = prev.filter((r) => r.id !== savedReview.id);
-        return [savedReview, ...filtered];
-      });
       setGateChapter(null);
       audioEngine.playUnlockChime();
 
@@ -684,11 +660,6 @@ function KawkabApp() {
     showToast('تمت استعادة نسخة المعاينة المدمجة.');
   };
 
-  const existingGateReview =
-    gateChapter && user
-      ? reviews.find((r) => r.chapterId === gateChapter.id && r.userId === user.uid)
-      : undefined;
-
   return (
     <div dir="rtl" className="relative min-h-screen bg-[#020306] text-[#E8ECF2] overflow-x-hidden">
       {/* Film-Grade Photorealistic Vacuum Space, Distant Planet & Landed ORORA 7 Stage */}
@@ -747,23 +718,11 @@ function KawkabApp() {
           <button
             type="button"
             onClick={() => {
-              setDrawerTab('chapters');
               setDrawerOpen(true);
             }}
             className="nav-link hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             الفصول
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setDrawerTab('reviews');
-              setReviewFilterId('all');
-              setDrawerOpen(true);
-            }}
-            className="nav-link hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            آراء القراء
           </button>
         </nav>
 
@@ -853,23 +812,11 @@ function KawkabApp() {
               <button
                 type="button"
                 onClick={() => {
-                  setDrawerTab('chapters');
                   setDrawerOpen(true);
                 }}
                 className="whitespace-nowrap cursor-pointer"
               >
                 الفصول
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDrawerTab('reviews');
-                  setReviewFilterId('all');
-                  setDrawerOpen(true);
-                }}
-                className="whitespace-nowrap cursor-pointer"
-              >
-                آراء القراء
               </button>
             </div>
           )}
@@ -919,7 +866,6 @@ function KawkabApp() {
                 zoom={zoom}
                 paperTint={paperTint}
                 audioEnabled={audioEnabled}
-                reviewCountForChapter={reviewCountForChapter}
                 onChangePage={handleChangePage}
                 onTriggerChapterGate={() => {
                   // always rate the 50-page section the reader is in (or just finished)
@@ -931,11 +877,6 @@ function KawkabApp() {
                 onChangeTint={handleChangeTint}
                 onToggleAudio={handleToggleAudio}
                 onReplayIntro={runOpeningSequence}
-                onOpenCommunity={(chapterId) => {
-                  setReviewFilterId(chapterId);
-                  setDrawerTab('reviews');
-                  setDrawerOpen(true);
-                }}
                 onNextChapterFlip={(target) => void performChapterFlipTransition(target)}
                 present={present}
                 onTogglePresent={togglePresent}
@@ -953,8 +894,6 @@ function KawkabApp() {
             gateChapter.endPage < totalPages ? gateSegment(gateChapter.order + 1, totalPages) : null
           }
           user={user}
-          existingRating={existingGateReview?.rating}
-          existingComment={existingGateReview?.comment}
           isSubmitting={gateSubmitting}
           errorMessage={gateError}
           onClose={() => {
@@ -966,17 +905,12 @@ function KawkabApp() {
         />
       )}
 
-      {/* Chapters & Community Reflections Drawer */}
-      <CommunityDrawer
+      {/* Chapters drawer */}
+      <ChaptersDrawer
         isOpen={drawerOpen}
-        initialTab={drawerTab}
-        selectedChapterId={reviewFilterId}
         chapters={chapters}
         currentChapterId={currentChapter.id}
         unlockedChapterOrder={unlockedChapterOrder}
-        reviews={reviews}
-        loadingReviews={loadingReviews}
-        currentUserId={user?.uid}
         onClose={() => setDrawerOpen(false)}
         onSelectChapter={(ch) => {
           if (isAdminRoute) window.location.hash = '';
@@ -986,8 +920,6 @@ function KawkabApp() {
             void performChapterFlipTransition(ch);
           }
         }}
-        onFilterChapterChange={setReviewFilterId}
-        onDeleteReview={handleDeleteReview}
         onOpenGateForLocked={() => {
           if (isAdminRoute) window.location.hash = '';
           setGateChapter(gateSegment(unlockedChapterOrder, totalPages));
