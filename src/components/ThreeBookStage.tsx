@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { whenStageRenderer, type StageRenderer } from '../three/stageRenderer';
 import { warmUpScene } from '../three/warmup';
-import { getRenderedPage, PAPER_TONE } from '../lib/pdfEngine';
+import { loadTexture } from '../three/loadTexture';
+import { getRenderedPage, holdPrintingAhead, PAPER_TONE, whenQuiet } from '../lib/pdfEngine';
 import { getBookDoc, getSpread, setBook3dActive, subscribeSpread, type SpreadState } from '../lib/readerBridge';
 import { BACK_COVER_URL, FRONT_COVER_URL, NOVEL_META } from '../lib/novelContent';
 import type { StagePhase } from '../lib/types';
@@ -213,7 +214,7 @@ function smootherstep(t: number): number {
  * - Zero cartoon procedural spacecraft, craters, or additive neon nebula blobs
  * - Composite beveled hardcover book wrapped in both uploaded covers + curved Arabic spine
  * - Sharp directional Apollo sunlight matching the lunar horizon plate from the left
- * - Subdivided vertex-animated curved RTL page-flip sheet (32x12)
+ * - Subdivided vertex-animated curved RTL page-flip sheet (32x4)
  * - Subtle pinpoint regolith micro-motes drifting quietly in deep space
  */
 export function ThreeBookStage({
@@ -422,12 +423,12 @@ export function ThreeBookStage({
       disposables,
     };
 
-    const frontCoverTex = texLoader.load(FRONT_COVER_URL, (t) => renderer.initTexture(t));
+    const frontCoverTex = loadTexture(FRONT_COVER_URL, (t) => renderer.initTexture(t));
     frontCoverTex.colorSpace = THREE.SRGBColorSpace;
     frontCoverTex.anisotropy = maxAniso;
     disposables.push(frontCoverTex);
 
-    const backCoverTex = texLoader.load(BACK_COVER_URL, (t) => renderer.initTexture(t));
+    const backCoverTex = loadTexture(BACK_COVER_URL, (t) => renderer.initTexture(t));
     backCoverTex.colorSpace = THREE.SRGBColorSpace;
     backCoverTex.anisotropy = maxAniso;
     disposables.push(backCoverTex);
@@ -579,7 +580,7 @@ export function ThreeBookStage({
     flipPivot.visible = false;
     bookRoot.add(flipPivot);
 
-    const flipGeo = new THREE.PlaneGeometry(PAGE_W, PAGE_H, 32, 12);
+    const flipGeo = new THREE.PlaneGeometry(PAGE_W, PAGE_H, 32, 4);
     flipGeo.translate(-PAGE_W / 2, 0, 0);
 
     const posAttr = flipGeo.attributes.position as THREE.BufferAttribute;
@@ -695,7 +696,7 @@ export function ThreeBookStage({
         strip2.position.set(side * (PAGE_W + 0.06), 0, -0.08);
         readGroup.add(strip2);
       });
-      const tailMat = new THREE.MeshBasicMaterial({ color: 0xc94a1f, toneMapped: false, transparent: true, side: THREE.DoubleSide });
+      const tailMat = new THREE.MeshBasicMaterial({ color: 0xc94a1f, toneMapped: false, transparent: true });
       readMats.push(tailMat);
       const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.36), tailMat);
       ribbon.position.set(0, -PAGE_H / 2 - 0.2, -0.09);
@@ -748,10 +749,19 @@ export function ThreeBookStage({
     const lookTarget = new THREE.Vector3(0, 0, 0);
     const PAGE_PLANE_Z = HALF_PAGES + 0.34; // = READ_Z (reading spread surface)
     /** Camera pose that projects the 3D open pages onto the reader's real page rectangle. */
+    // Measured ~8×/s, not every frame: measuring makes the browser redo its layout.
+    let pagesEl: HTMLElement | null = null;
+    let pagesRect: DOMRect | null = null;
+    let measuredAt = -1e9;
     const computeReaderAim = (): { x: number; y: number; z: number } | null => {
-      const el = document.querySelector('[data-reader-pages]') as HTMLElement | null;
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
+      const now = performance.now();
+      if (now - measuredAt > 120 || !pagesRect) {
+        measuredAt = now;
+        if (!pagesEl?.isConnected) pagesEl = document.querySelector('[data-reader-pages]');
+        pagesRect = pagesEl?.getBoundingClientRect() ?? null;
+      }
+      const r = pagesRect;
+      if (!r) return null;
       if (r.width < 40 || r.height < 40) return null;
       const dual = r.width / r.height > 1.1; // two pages side by side vs a single page
       const x0 = dual ? 0 : PAGE_W / 2; // spine-centred spread, or the right (first) page in RTL
@@ -816,6 +826,9 @@ export function ThreeBookStage({
     const texCache = new Map<string, { tex: THREE.CanvasTexture; canvas: HTMLCanvasElement }>();
     const canvasIds = new WeakMap<HTMLCanvasElement, number>();
     let nextCanvasId = 1;
+    // Everything the flat reading spread hides completely (covers, page stacks, spine, corners).
+    const behindSpread = bookRoot.children.filter((o) => o !== readGroup && o !== flipPivot && o !== ribbon);
+    let readingSince = 0;
     const pageTex = (canvas: HTMLCanvasElement | null, mirrored: boolean): THREE.Texture => {
       const c = canvas ?? blankCanvas;
       let id = canvasIds.get(c);
@@ -851,14 +864,15 @@ export function ThreeBookStage({
     };
     const setPage = (mat: THREE.MeshStandardMaterial, tex: THREE.Texture) => {
       const twin = mirror.get(mat);
+      // Swapping one picture for another needs no new GPU program (needsUpdate would check them all).
       if (twin && twin.map !== tex) {
+        if (!twin.map) twin.needsUpdate = true;
         twin.map = tex;
-        twin.needsUpdate = true;
       }
       if (mat.map === tex) return;
+      if (!mat.map || !mat.emissiveMap) mat.needsUpdate = true;
       mat.map = tex;
       mat.emissiveMap = tex;
-      mat.needsUpdate = true;
     };
 
     interface Shown {
@@ -922,6 +936,7 @@ export function ThreeBookStage({
       applyPageCurve(flip.dir > 0 ? 0 : 1);
       flipPivot.visible = true;
       stageR.boost(FLIP_DUR * 1000 + 200);
+      holdPrintingAhead(FLIP_DUR * 1000 + 40);
     };
 
     /** Upload the neighbouring spreads' page textures in idle time so turns never hitch. */
@@ -945,7 +960,9 @@ export function ThreeBookStage({
         if (!job || getSpread().seq !== st.seq) return;
         const [page, mirrored] = job;
         if (page < 1 || page > doc.numPages) return ric(next, { timeout: 800 });
-        void getRenderedPage(doc, page, st.scale).then((c) => {
+        void getRenderedPage(doc, page, st.scale, true).then(async (c) => {
+          await whenQuiet();
+          if (getSpread().seq !== st.seq) return;
           renderer.initTexture(pageTex(c, mirrored));
           ric(next, { timeout: 800 });
         });
@@ -958,14 +975,15 @@ export function ThreeBookStage({
       applyTint(st.tint);
       if (st.seq === spreadSeq) return;
       spreadSeq = st.seq;
-      void showSpread(st).then(() => warmNeighbours(st));
+      // prepare the next pages once the turn is over, never during it
+      void showSpread(st).then(() => window.setTimeout(() => warmNeighbours(st), FLIP_DUR * 1000 + 60));
     };
     // Instant first spread: pages 1–2 ship as tiny pre-rendered images, so the book opens on its
     // real first pages even before the full novel has downloaded (live pages replace them later).
     {
       const base = import.meta.env.BASE_URL;
       const load = (file: string, mat: THREE.MeshStandardMaterial) =>
-        texLoader.load(`${base}book/${file}?v=${__BUILD_ID__}`, (tex) => {
+        loadTexture(`${base}book/${file}?v=${__BUILD_ID__}`, (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = maxAniso;
           disposables.push(tex);
@@ -1024,6 +1042,7 @@ export function ThreeBookStage({
       const phaseElapsed = (now - phaseStartRef.current) / 1000;
       const globalT = now / 1000;
       const cur = stageRef.current;
+      if (cur !== 'reading' && cur !== 'chapter_gate') stageR.boost(120); // moving: every frame
 
       motes.rotation.y = globalT * 0.015;
       motes.position.y = Math.sin(globalT * 0.18) * 0.12;
@@ -1055,6 +1074,7 @@ export function ThreeBookStage({
         bookRoot.rotation.y = THREE.MathUtils.damp(bookRoot.rotation.y, 0, 6, dt);
         bookRoot.rotation.z = THREE.MathUtils.damp(bookRoot.rotation.z, 0, 6, dt);
         bookRoot.scale.setScalar(1);
+        readingSince ||= now;
         const aim = computeReaderAim();
         if (aim) {
           camera.position.x = THREE.MathUtils.damp(camera.position.x, aim.x, 7, dt);
@@ -1146,6 +1166,9 @@ export function ThreeBookStage({
         camera.position.z = THREE.MathUtils.damp(camera.position.z, openCamZ - 0.32, 2.8, dt);
       }
 
+      if (cur !== 'reading' && cur !== 'chapter_gate') readingSince = 0;
+      const covered = readingSince > 0 && now - readingSince > 1800;
+      behindSpread.forEach((o) => (o.visible = !covered));
       if (cur !== 'rise_spin' && cur !== 'opening' && cur !== 'zoom_in') {
         introT0 = null;
         readFade = cur === 'reading' || cur === 'chapter_gate' || cur === 'zoom_out' || cur === 'flipping' ? 1 : 0;

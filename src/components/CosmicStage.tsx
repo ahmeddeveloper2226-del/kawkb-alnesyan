@@ -64,6 +64,7 @@ export function CosmicStage({ stage, isAdminRoute = false, introRun, onLanded, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const readingRef = useRef(false);
   const lastRunRef = useRef(introRun);
   useEffect(() => {
     if (introRun !== lastRunRef.current) {
@@ -75,8 +76,11 @@ export function CosmicStage({ stage, isAdminRoute = false, introRun, onLanded, o
   useEffect(() => {
     const s = sceneRef.current;
     if (!s) return;
-    const reading = stage === 'reading' || stage === 'chapter_gate';
-    s.setReading(reading);
+    // A chapter turn keeps the reading view (and its resolution): only the book moves.
+    if (stage === 'reading' || stage === 'chapter_gate' || stage === 'zoom_out' || stage === 'flipping')
+      readingRef.current = true;
+    else if (stage !== 'zoom_in') readingRef.current = false;
+    s.setReading(readingRef.current);
     if (stage !== 'intro') s.fastForward();
   }, [stage]);
 

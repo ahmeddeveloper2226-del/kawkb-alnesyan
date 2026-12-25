@@ -34,7 +34,21 @@ export async function warmUpScene(
     });
   }
   await pending.catch(() => {});
+  await readPrograms(renderer);
   await uploadTextures(renderer, collectTextures(scene));
+}
+
+/** Look up each program's inputs now, a few per frame, instead of when it is first drawn. */
+async function readPrograms(renderer: THREE.WebGLRenderer): Promise<void> {
+  const programs = [...(renderer.info.programs ?? [])] as unknown as {
+    getUniforms: () => unknown;
+    getAttributes: () => unknown;
+  }[];
+  for (let i = 0; i < programs.length; i++) {
+    programs[i].getUniforms();
+    programs[i].getAttributes();
+    if (i % 2) await new Promise((r) => requestAnimationFrame(r));
+  }
 }
 
 function collectTextures(scene: THREE.Scene): THREE.Texture[] {

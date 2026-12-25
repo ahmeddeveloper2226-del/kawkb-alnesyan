@@ -146,7 +146,8 @@ interface Plume {
 
 function terrainAsync(segs: number, texSize: number, rocks: number): Promise<TerrainData> {
   // Inline worker (bundled as a blob: no extra network request that can get stuck in a queue)
-  // plus a hard fallback: if it has not answered quickly, build on the main thread.
+  // plus a last resort if it never answers. Not sooner: a slow phone simply needs a few seconds,
+  // and doing the same work again on the main thread froze the page.
   return new Promise((resolve) => {
     let done = false;
     const finish = (d: TerrainData) => {
@@ -154,7 +155,7 @@ function terrainAsync(segs: number, texSize: number, rocks: number): Promise<Ter
       done = true;
       resolve(d);
     };
-    const fallback = window.setTimeout(() => finish(generateTerrain(segs, texSize, rocks)), 1200);
+    const fallback = window.setTimeout(() => finish(generateTerrain(segs, texSize, rocks)), 12000);
     try {
       const worker = new TerrainWorker();
       worker.onmessage = (e: MessageEvent<TerrainData>) => {
@@ -896,6 +897,10 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     order: 0,
     exposure: 0.92,
     update,
+    still: () =>
+      reading && terrainReady && modelLoaded && readBlend > 0.997 && dustAlive <= 0 && missionT > T_TOUCHDOWN + 3 &&
+      Math.abs(smPx) + Math.abs(smPy) < 0.004 &&
+      !sky.meteorVisible(performance.now() / 1000), // a shooting star glides, so draw it live
     resize: layout,
   });
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadTexture } from './loadTexture';
 
 /**
  * Background: the star plate is drawn ONCE into a texture (stars, Milky Way, bright stars), and
@@ -19,6 +20,8 @@ export interface SkyBlackHole {
   prepass: (renderer: THREE.WebGLRenderer) => void;
   /** Compile the sky shader ahead of time (non-blocking). */
   warm: (renderer: THREE.WebGLRenderer) => Promise<void>;
+  /** A shooting star is crossing the sky at this time (seconds). */
+  meteorVisible: (time: number) => boolean;
   update: (time: number, parallaxX: number, parallaxY: number, readBlend: number) => void;
   resize: (wPx: number, hPx: number, cssW: number, cssH: number) => void;
   dispose: () => void;
@@ -41,9 +44,8 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
   };
 
   let skyDirty = true;
-  const loader = new THREE.TextureLoader();
   let pendingUpload: THREE.WebGLRenderer | null = null;
-  const tex = loader.load(skyUrl, () => {
+  const tex = loadTexture(skyUrl, () => {
     if (pendingUpload) pendingUpload.initTexture(tex);
     uniforms.uReady.value = 1;
     skyDirty = true;
@@ -404,6 +406,8 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
         bhRead.set(0.09 * cw, 0.72 * ch);
       }
     },
+    meteorVisible: (time) =>
+      [0, 1].some((i) => ((time + i * 5.3) / (11 + 7 * i)) % 1 < 0.075), // same clock as the shader
     update: (time, _parX, _parY, readBlend) => {
       uniforms.uTime.value = time;
       const x = bhCinema.x + (bhRead.x - bhCinema.x) * readBlend;

@@ -14,7 +14,15 @@ export interface StageLayer {
   /** Advance the layer; return false to skip drawing it this frame. */
   update: (dt: number, now: number) => boolean;
   resize?: (w: number, h: number) => void;
+  /**
+   * True while the layer (almost) stands still: its last picture is then reused instead of drawing
+   * it again. Only for the bottom layer, only while reading.
+   */
+  still?: () => boolean;
 }
+
+/** How often a still background is refreshed (slow black hole, blinking lights). */
+const STILL_REFRESH_MS = 100;
 
 export interface StageRenderer {
   renderer: THREE.WebGLRenderer;
@@ -62,7 +70,8 @@ function create(): StageRenderer {
   // afford multisampling at full resolution: skip it there.
   let gpuName = '';
   try {
-    const probe = document.createElement('canvas').getContext('webgl');
+    // (a phone always counts as weak: no need to open a second graphics context to find out)
+    const probe = isPhone ? null : document.createElement('canvas').getContext('webgl');
     const ext = probe?.getExtension('WEBGL_debug_renderer_info');
     if (probe && ext) gpuName = String(probe.getParameter(ext.UNMASKED_RENDERER_WEBGL));
     probe?.getExtension('WEBGL_lose_context')?.loseContext();
@@ -142,6 +151,40 @@ function create(): StageRenderer {
     }
   };
 
+  // ---------- background kept as a picture while reading ----------
+  // The moon, ship and sky are ~all of the drawing cost but barely move behind the book, so page
+  // turns only draw the book on top of a copy of the last background frame.
+  let bgTex: THREE.FramebufferTexture | null = null;
+  let bgAt = -1; // when the copy was made; -1 = none
+  let bgStep = 0; // when the still layer last advanced
+  const bgMat = new THREE.ShaderMaterial({
+    uniforms: { uTex: { value: null as THREE.Texture | null } },
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.NoBlending,
+    toneMapped: false,
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `uniform highp sampler2D uTex;
+      void main() { gl_FragColor = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0); }`,
+  });
+  const bgQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bgMat);
+  bgQuad.frustumCulled = false;
+  const bgScene = new THREE.Scene();
+  bgScene.add(bgQuad);
+  const bgCam = new THREE.Camera();
+  void renderer.compileAsync(bgScene, bgCam).catch(() => {});
+  const keepBackground = (now: number) => {
+    if (!bgTex || bgTex.image.width !== canvas.width || bgTex.image.height !== canvas.height) {
+      bgTex?.dispose();
+      bgTex = new THREE.FramebufferTexture(canvas.width, canvas.height);
+      bgMat.uniforms.uTex.value = bgTex;
+    }
+    renderer.copyFramebufferToTexture(bgTex);
+    bgAt = now;
+  };
+  const backgroundUsable = () =>
+    bgAt >= 0 && bgTex?.image.width === canvas.width && bgTex.image.height === canvas.height;
+
   let lowPower = false;
   let paused = false;
   let boostUntil = 0;
@@ -165,12 +208,23 @@ function create(): StageRenderer {
 
     renderer.clear(true, true, true);
     let drawn = 0;
+    const boosted = now <= boostUntil;
     for (const layer of layers) {
-      if (!layer.update(dt, now)) continue;
+      const still = lowPower && drawn === 0 && !!layer.still?.();
+      if (still && backgroundUsable() && (boosted || now - bgAt < STILL_REFRESH_MS)) {
+        renderer.render(bgScene, bgCam);
+        drawn++;
+        continue;
+      }
+      const step = still && bgStep ? Math.min(0.25, (now - bgStep) / 1000) : dt;
+      if (layer.still) bgStep = now;
+      if (!layer.update(step, now)) continue;
       if (drawn > 0) renderer.clearDepth();
       renderer.toneMappingExposure = layer.exposure ?? 1;
       renderer.render(layer.scene, layer.camera);
       drawn++;
+      if (still) keepBackground(now);
+      else if (layer.still) bgAt = -1;
     }
   };
   requestAnimationFrame(loop);

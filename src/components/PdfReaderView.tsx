@@ -207,7 +207,8 @@ export function PdfReaderView({
           0,
           cols === 2 ? 4 : 2
         ),
-        q
+        q,
+        () => cancelled
       );
     };
 

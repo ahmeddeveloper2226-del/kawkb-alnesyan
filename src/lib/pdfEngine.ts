@@ -47,11 +47,23 @@ export async function destroyPdfDocument(doc: PdfDocumentHandle | null | undefin
   }
 }
 
+// ---------- printing ahead waits while a page is turning ----------
+let quietAt = 0;
+/** A page turn starts now: pages printed only in advance pause until it has finished. */
+export function holdPrintingAhead(ms: number): void {
+  quietAt = Math.max(quietAt, performance.now() + ms);
+}
+/** Resolves once no page is turning (or as soon as the page is `wanted` right away). */
+export async function whenQuiet(wanted?: () => boolean): Promise<void> {
+  while (performance.now() < quietAt && !wanted?.()) await new Promise((r) => window.setTimeout(r, 40));
+}
+
 export async function renderPdfPageToCanvas(
   pdfDoc: PdfDocumentHandle,
   pageNumber: number,
   canvas: HTMLCanvasElement,
-  scale = 1.5
+  scale = 1.5,
+  wanted?: () => boolean
 ): Promise<void> {
   const clamped = Math.max(1, Math.min(pdfDoc.numPages, pageNumber));
   const page = await pdfDoc.getPage(clamped);
@@ -69,11 +81,13 @@ export async function renderPdfPageToCanvas(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, viewport.width, viewport.height);
 
-  await page.render({
+  const task = page.render({
     canvas,
     canvasContext: ctx,
     viewport,
-  }).promise;
+  });
+  if (wanted) task.onContinue = (go: () => void) => void whenQuiet(wanted).then(go);
+  await task.promise;
 
   // Unify the paper: the novel PDF contains white blocks that do not cover the whole page.
   // Multiplying by the paper tone turns every white (and transparent) area into the same
@@ -110,6 +124,8 @@ export function blankPageDataUrl(): string {
 
 // ---------- rendered-page cache: page turns paint instantly from pre-rendered bitmaps ----------
 const pageCache = new Map<string, Promise<HTMLCanvasElement>>();
+/** Pages being printed in advance that nobody is waiting for yet. */
+const aheadOnly = new Set<string>();
 const CACHE_LIMIT = 10;
 const docIds = new WeakMap<object, number>();
 let nextDocId = 1;
@@ -124,20 +140,33 @@ function cacheKey(doc: PdfDocumentHandle, page: number, scale: number) {
 }
 
 /** Render (or reuse) a page at a given CSS scale into an off-screen canvas. */
-export function getRenderedPage(doc: PdfDocumentHandle, page: number, scale: number): Promise<HTMLCanvasElement> {
+export function getRenderedPage(
+  doc: PdfDocumentHandle,
+  page: number,
+  scale: number,
+  ahead = false
+): Promise<HTMLCanvasElement> {
   const key = cacheKey(doc, page, scale);
+  if (!ahead) aheadOnly.delete(key); // needed on screen now: stop waiting
   const hit = pageCache.get(key);
   if (hit) {
     pageCache.delete(key);
     pageCache.set(key, hit); // LRU bump
     return hit;
   }
+  if (ahead) aheadOnly.add(key);
   const job = (async () => {
     const c = document.createElement('canvas');
-    await renderPdfPageToCanvas(doc, page, c, scale);
+    const wanted = () => !aheadOnly.has(key);
+    await whenQuiet(wanted);
+    await renderPdfPageToCanvas(doc, page, c, scale, wanted);
     return c;
   })();
-  job.catch(() => pageCache.delete(key));
+  const settled = () => aheadOnly.delete(key);
+  job.then(settled, () => {
+    settled();
+    pageCache.delete(key);
+  });
   pageCache.set(key, job);
   while (pageCache.size > CACHE_LIMIT) {
     const oldest = pageCache.keys().next().value as string;
@@ -162,19 +191,21 @@ export function paintPage(target: HTMLCanvasElement, source: HTMLCanvasElement) 
 }
 
 /** Warm the cache for upcoming pages when the browser is idle. */
-export function prerenderPages(doc: PdfDocumentHandle, pages: number[], scale: number) {
+export function prerenderPages(doc: PdfDocumentHandle, pages: number[], scale: number, stale?: () => boolean) {
   const ric =
     (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void })
       .requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 200));
   let i = 0;
   const step = () => {
+    if (stale?.()) return; // the reader has already turned on
     const p = pages[i++];
     if (p === undefined) return;
     if (p >= 1 && p <= doc.numPages) {
-      void getRenderedPage(doc, p, scale).then(() => ric(step, { timeout: 1500 }));
+      void getRenderedPage(doc, p, scale, true).then(() => ric(step, { timeout: 1500 }));
     } else {
       ric(step, { timeout: 1500 });
     }
   };
-  ric(step, { timeout: 1500 });
+  // after the page-turn animation: printing pages is the main thread's heaviest work
+  window.setTimeout(() => ric(step, { timeout: 1500 }), 760);
 }

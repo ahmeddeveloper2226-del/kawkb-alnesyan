@@ -37,6 +37,11 @@ class CosmicAudioEngine {
   private enabled = false;
   private ambianceActive = false;
 
+  /** Starting audio takes a moment, so it is done while nothing moves, never as the book opens. */
+  public prepare(): void {
+    if (!this.ctx && navigator.userActivation?.hasBeenActive !== false) this.ensureContext();
+  }
+
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
@@ -68,7 +73,6 @@ class CosmicAudioEngine {
       this.reverbSend.connect(this.masterGain);
 
       this.paperNoise = this.createPaperNoiseBuffer(this.ctx);
-      this.windNoise = this.createPinkNoiseBuffer(this.ctx, 6.0);
     }
 
     if (this.ctx.state === 'suspended') {
@@ -88,9 +92,9 @@ class CosmicAudioEngine {
     for (let ch = 0; ch < 2; ch++) {
       const data = buffer.getChannelData(ch);
       let prev = 0;
+      let env = 0;
       for (let i = 0; i < len; i++) {
-        const t = i / len;
-        const env = Math.pow(1 - t, decay) * (1 - Math.exp(-i / (rate * 0.04)));
+        if ((i & 31) === 0) env = Math.pow(1 - i / len, decay) * (1 - Math.exp(-i / (rate * 0.04)));
         const raw = (Math.random() * 2 - 1) * env;
         // Soften highs inside the reverb tail for a lush cinematic hall
         prev = prev * 0.62 + raw * 0.38;
@@ -222,6 +226,7 @@ class CosmicAudioEngine {
     });
 
     // Subtle airy solar-wind atmospheric layer
+    this.windNoise ??= this.createPinkNoiseBuffer(ctx, 6.0);
     if (this.windNoise) {
       const wind = ctx.createBufferSource();
       wind.buffer = this.windNoise;
@@ -427,7 +432,7 @@ class CosmicAudioEngine {
   }
 
   public playBookOpen(): void {
-    if (!this.enabled) return;
+    if (!this.enabled || !this.ctx) return; // not ready: skip the sound rather than freeze the book
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || !this.reverbNode) return;
 

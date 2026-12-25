@@ -190,6 +190,22 @@ function KawkabApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Sounds get ready in a quiet moment: once the reader has touched the page and reading has begun.
+  useEffect(() => {
+    if (stage !== 'reading') return;
+    let id = 0;
+    const ready = () => {
+      window.clearTimeout(id);
+      id = window.setTimeout(() => audioEngine.prepare(), 1500);
+    };
+    if (navigator.userActivation?.hasBeenActive) ready();
+    window.addEventListener('pointerup', ready, { once: true });
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener('pointerup', ready);
+    };
+  }, [stage]);
+
   // 3D book page preview textures
   const [currentRightPreview, setCurrentRightPreview] = useState<string | null>(null);
   const [currentLeftPreview, setCurrentLeftPreview] = useState<string | null>(null);
