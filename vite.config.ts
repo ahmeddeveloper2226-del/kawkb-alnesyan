@@ -48,6 +48,10 @@ export default defineConfig({
     target: 'es2022',
     chunkSizeWarningLimit: 1500,
     rollupOptions: {
+      input: {
+        main: path.resolve(import.meta.dirname, 'index.html'),
+        admin: path.resolve(import.meta.dirname, 'admin/index.html'), // the panel at /admin
+      },
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/three')) return 'three';

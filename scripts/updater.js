@@ -51,7 +51,7 @@
     if (pending) return applyNow && apply();
     if (checking) return;
     checking = true;
-    fetch('./version.json?ts=' + Date.now(), { cache: 'no-store' })
+    fetch((window.__kawkabBase || './') + 'version.json?ts=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (v) {
         if (!v || time(v.build) <= time(BUILD)) return;

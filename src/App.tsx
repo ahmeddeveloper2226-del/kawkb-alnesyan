@@ -9,6 +9,7 @@ import { CosmicStage } from './components/CosmicStage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PdfReaderView } from './components/PdfReaderView';
 import { ReadingShield } from './components/ReadingShield';
+import { setVisitPage, setVisitPerson } from './lib/visits';
 import { SignInGate } from './components/SignInGate';
 import { WelcomeTips } from './components/WelcomeTips';
 import { ThreeBookStage } from './components/ThreeBookStage';
@@ -51,14 +52,21 @@ const AdminStudioView = lazy(() =>
   import('./components/AdminStudioView').then((m) => ({ default: m.AdminStudioView }))
 );
 
+function atStudio(): boolean {
+  try {
+    return window.location.hash === '#/admin' && sessionStorage.getItem('kawkab-admin') === '1';
+  } catch {
+    return false;
+  }
+}
+
 function KawkabApp() {
-  // Route state: "/" (public readers) vs "#/admin" (private author studio)
-  const [isAdminRoute, setIsAdminRoute] = useState(
-    () => typeof window !== 'undefined' && window.location.hash === '#/admin'
-  );
+  // Route state: "/" (public readers) vs "#/admin" (private author studio). The studio opens only
+  // from the unlocked admin panel (/admin) in the same tab.
+  const [isAdminRoute, setIsAdminRoute] = useState(atStudio);
 
   useEffect(() => {
-    const onHash = () => setIsAdminRoute(window.location.hash === '#/admin');
+    const onHash = () => setIsAdminRoute(atStudio());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -115,6 +123,7 @@ function KawkabApp() {
     window.addEventListener('keydown', block, true);
     return () => window.removeEventListener('keydown', block, true);
   }, [signInNeeded]);
+  useEffect(() => setVisitPerson(user), [user]);
   const [unlockedChapterOrder, setUnlockedChapterOrder] = useState(() => gateIndexForPage(resumePage ?? 1));
   const [hasExistingProgress, setHasExistingProgress] = useState(false);
   const [reviews, setReviews] = useState<ChapterReview[]>([]);
@@ -135,7 +144,8 @@ function KawkabApp() {
     // read by scripts/updater.js: which page to come back to after an update
     (window as unknown as { __kawkabReading?: number }).__kawkabReading =
       stage === 'reading' || stage === 'chapter_gate' ? currentPage : undefined;
-  }, [stage, currentPage]);
+    if (stage === 'reading' && user && !isAdminRoute) setVisitPage(currentPage);
+  }, [stage, currentPage, user, isAdminRoute]);
 
   // Reader preferences
   const [zoom, setZoom] = useState(1);

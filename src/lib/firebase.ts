@@ -30,7 +30,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { firebaseConfig } from './firebaseConfig';
-import type { ChapterDefinition, ChapterReview, UserProgress } from './types';
+import type { AdminData, ChapterDefinition, ChapterReview, UserProgress } from './types';
 import {
   REVIEW_MAX_CHAPTER_TITLE,
   REVIEW_MAX_COMMENT,
@@ -600,4 +600,59 @@ export async function deleteOwnReview(reviewId: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+/** Everything the admin panel shows. The rules let only the author's account read it. */
+export async function fetchAdminData(): Promise<AdminData> {
+  const [visitors, progress, reviews] = await Promise.all([
+    getDocs(query(collection(db, 'visitors'), orderBy('lastSeen', 'desc'), limit(5000))),
+    getDocs(query(collection(db, 'userProgress'), limit(5000))),
+    getDocs(query(collection(db, 'chapterReviews'), limit(5000))),
+  ]);
+  const numbers = (m: unknown): Record<string, number> => (m && typeof m === 'object' ? (m as Record<string, number>) : {});
+  return {
+    visitors: visitors.docs.map((d) => {
+      const v = d.data();
+      return {
+        id: d.id,
+        uid: v.uid || undefined,
+        name: v.name || undefined,
+        email: v.email || undefined,
+        device: v.device === 'phone' ? 'phone' : 'laptop',
+        firstSeen: toDate(v.firstSeen) ?? new Date(),
+        lastSeen: toDate(v.lastSeen) ?? new Date(),
+        visits: Number(v.visits ?? 0),
+        clicks: Number(v.clicks ?? 0),
+        seconds: Number(v.seconds ?? 0),
+        lastPage: Number(v.lastPage ?? 0),
+        maxPage: Number(v.maxPage ?? 0),
+        days: numbers(v.days),
+        hours: numbers(v.hours),
+      };
+    }),
+    progress: progress.docs.map((d) => {
+      const p = d.data();
+      return {
+        userId: d.id,
+        unlockedChapterOrder: Number(p.unlockedChapterOrder ?? 1),
+        lastPage: Number(p.lastPage ?? 1),
+        updatedAt: toDate(p.updatedAt),
+      };
+    }),
+    reviews: reviews.docs.map((d) => {
+      const r = d.data();
+      return {
+        id: d.id,
+        chapterId: String(r.chapterId ?? ''),
+        chapterOrder: Number(r.chapterOrder ?? 1),
+        chapterTitle: String(r.chapterTitle ?? ''),
+        userId: String(r.userId ?? ''),
+        displayName: String(r.displayName ?? 'قارئ'),
+        rating: Number(r.rating ?? 0),
+        comment: String(r.comment ?? ''),
+        createdAt: toDate(r.createdAt),
+        updatedAt: toDate(r.updatedAt),
+      };
+    }),
+  };
 }

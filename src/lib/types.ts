@@ -49,3 +49,30 @@ export interface CustomPdfMeta {
   chapters: ChapterDefinition[];
   updatedAt: number;
 }
+
+/** One reader on one device (Firestore `visitors`, see src/lib/visits.ts). */
+export interface VisitorRecord {
+  id: string;
+  uid?: string;
+  name?: string;
+  email?: string;
+  device: 'phone' | 'laptop';
+  firstSeen: Date;
+  lastSeen: Date;
+  visits: number;
+  clicks: number;
+  seconds: number;
+  /** 0 = never reached the pages. */
+  lastPage: number;
+  maxPage: number;
+  /** Visits per day, keyed dYYYYMMDD. */
+  days: Record<string, number>;
+  /** Visits per hour of day, keyed hHH. */
+  hours: Record<string, number>;
+}
+
+export interface AdminData {
+  visitors: VisitorRecord[];
+  progress: UserProgress[];
+  reviews: ChapterReview[];
+}

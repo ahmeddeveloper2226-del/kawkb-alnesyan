@@ -179,6 +179,36 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // One record per reader and device, written by the site itself (src/lib/visits.ts), also before
+    // signing in. The id is random and never shown, and only the author can read any of it.
+    function isValidVisitor(data) {
+      return data.keys().hasAll([
+          'device', 'firstSeen', 'lastSeen', 'visits', 'clicks', 'seconds', 'lastPage', 'maxPage', 'days', 'hours'
+        ])
+        && data.keys().hasOnly([
+          'device', 'firstSeen', 'lastSeen', 'visits', 'clicks', 'seconds', 'lastPage', 'maxPage', 'days', 'hours',
+          'uid', 'name', 'email'
+        ])
+        && data.device in ['phone', 'laptop']
+        && data.firstSeen is timestamp
+        && data.lastSeen == request.time
+        && data.visits is int && data.visits >= 0
+        && data.clicks is int && data.clicks >= 0
+        && data.seconds is int && data.seconds >= 0
+        && data.lastPage is int && data.lastPage >= 0 && data.lastPage <= 2000
+        && data.maxPage is int && data.maxPage >= 0 && data.maxPage <= 2000
+        && data.days is map && data.days.size() <= 1500
+        && data.hours is map && data.hours.size() <= 24;
+    }
+
+    // A name can only be put on a record by the signed-in person it belongs to.
+    function isOwnIdentity(data) {
+      return isSignedIn()
+        && data.uid == request.auth.uid
+        && data.email == request.auth.token.email
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80;
+    }
+
     function hasReviewAfter(chapterId, uid) {
       return existsAfter(/databases/$(database)/documents/chapterReviews/$(chapterId + '_' + uid));
     }
@@ -189,7 +219,7 @@ service cloud.firestore {
       // (the site checks before saving), and list must be provable from the query itself.
       allow get: if isValidId(reviewId);
 
-      allow list: if request.query.limit <= 200;
+      allow list: if request.query.limit <= 200 || isAuthor();
 
       allow create: if isVerifiedUser()
         && isValidId(reviewId)
@@ -223,13 +253,37 @@ service cloud.firestore {
         && (existing().userId == request.auth.uid || isAuthor());
     }
 
+    match /visitors/{visitorId} {
+      allow read: if isAuthor();
+
+      allow create: if visitorId.matches('^[a-f0-9]{32}$')
+        && isValidVisitor(incoming())
+        && incoming().firstSeen == request.time
+        && incoming().visits <= 10
+        && (!incoming().keys().hasAny(['uid', 'name', 'email']) || isOwnIdentity(incoming()));
+
+      allow update: if isValidVisitor(incoming())
+        && incoming().firstSeen == existing().firstSeen
+        && incoming().visits >= existing().visits
+        && incoming().visits <= existing().visits + 10
+        && incoming().clicks >= existing().clicks
+        && incoming().seconds >= existing().seconds
+        && incoming().maxPage >= existing().maxPage
+        && (
+          !incoming().diff(existing()).affectedKeys().hasAny(['uid', 'name', 'email'])
+          || (isOwnIdentity(incoming()) && existing().get('uid', request.auth.uid) == request.auth.uid)
+        );
+
+      allow delete: if false;
+    }
+
     // Private per-reader progress and unlocked chapter level.
     match /userProgress/{userId} {
       allow get: if isSignedIn()
         && isValidId(userId)
-        && userId == request.auth.uid;
+        && (userId == request.auth.uid || isAuthor());
 
-      allow list: if false;
+      allow list: if isAuthor();
 
       allow create: if isVerifiedUser()
         && isValidId(userId)

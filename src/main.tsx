@@ -3,6 +3,7 @@ import App from './App.tsx';
 import { prefetchShipModel } from './lib/device';
 import { prefetchNovel } from './lib/novelAsset';
 import { warmPdfjs } from './lib/pdfEngine';
+import { startVisitLog } from './lib/visits';
 import './index.css';
 
 // A tab opened before an update asks for files that no longer exist: move it to the new version.
@@ -35,5 +36,7 @@ if (!window.location.hash.startsWith('#/admin')) {
 } else {
   void prefetchNovel().catch(() => {});
 }
+
+if (!window.location.hash.startsWith('#/admin')) startVisitLog();
 
 createRoot(document.getElementById('root')!).render(<App />);
