@@ -63,20 +63,29 @@ export const DEFAULT_CHAPTERS: ChapterDefinition[] = [
   { id: 'ch-44', order: 44, title: 'السكون الذي يسبق الكلمات', subtitle: 'الفصل 44 · الصفحات 237–244', startPage: 237, endPage: 244 },
 ];
 
-/** A mandatory rating is asked after every 50 pages read (not per chapter). */
-export const PAGES_PER_GATE = 50;
+/** A mandatory rating is asked after every 100 pages read (not per chapter), and at the end. */
+export const PAGES_PER_GATE = 100;
 
-/** Which 50-page section a page belongs to (1-based). */
+/** Which 100-page section a page belongs to (1-based). */
 export function gateIndexForPage(page: number): number {
   return Math.max(1, Math.ceil(page / PAGES_PER_GATE));
 }
 
-/** A 50-page section, shaped like a chapter so the rating flow and Firestore rules stay the same. */
+/**
+ * How many 100-page sections a saved progress record opens. Records from when sections were 50 pages
+ * (last rated `seg-N`) are converted, rounding up so nobody loses pages they had already opened.
+ */
+export function unlockedSections(savedOrder: number, lastRatedId?: string): number {
+  const part = /^part-(\d+)$/.exec(lastRatedId ?? '');
+  return part ? Number(part[1]) + 1 : Math.max(1, Math.ceil(savedOrder / 2));
+}
+
+/** A 100-page section, shaped like a chapter so the rating flow and Firestore rules stay the same. */
 export function gateSegment(index: number, totalPages: number): ChapterDefinition {
   const startPage = (index - 1) * PAGES_PER_GATE + 1;
   const endPage = Math.min(totalPages, index * PAGES_PER_GATE);
   return {
-    id: `seg-${index}`,
+    id: `part-${index}`,
     order: index,
     title: `الصفحات ${startPage}–${endPage}`,
     subtitle: `الجزء ${index} من الرواية`,

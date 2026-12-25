@@ -35,12 +35,10 @@ import { firebaseConfig } from './firebaseConfig';
 import type { AdminData, ChapterDefinition, ChapterReview, UserProgress } from './types';
 import {
   REVIEW_MAX_CHAPTER_TITLE,
-  REVIEW_MAX_COMMENT,
   REVIEW_MAX_DISPLAY_NAME,
-  REVIEW_MIN_COMMENT,
 } from './reviewLimits';
+import { unlockedSections } from './novelContent';
 import { withTimeout } from './timeout';
-export { REVIEW_MAX_COMMENT, REVIEW_MIN_COMMENT };
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
@@ -369,7 +367,7 @@ export async function fetchUserProgress(uid: string): Promise<UserProgress | nul
     const data = snap.data();
     return {
       userId: String(data.userId ?? safeUid),
-      unlockedChapterOrder: Math.max(1, Number(data.unlockedChapterOrder ?? 1)),
+      unlockedChapterOrder: unlockedSections(Number(data.unlockedChapterOrder ?? 1), data.lastUnlockedByChapterId),
       lastUnlockedByChapterId:
         typeof data.lastUnlockedByChapterId === 'string' ? data.lastUnlockedByChapterId : undefined,
       lastPage: Math.max(1, Number(data.lastPage ?? 1)),
@@ -403,9 +401,9 @@ export async function submitChapterReviewAndUnlock(
   const progressRef = doc(db, 'userProgress', safeUid);
 
   const rating = Math.min(5, Math.max(1, Math.round(payload.rating)));
-  const comment = payload.comment.trim().slice(0, REVIEW_MAX_COMMENT);
-  if (comment.length < REVIEW_MIN_COMMENT) {
-    throw new Error('الرجاء كتابة تعليق لا يقل عن 5 أحرف قبل فتح الفصل التالي.');
+  const comment = payload.comment.trim();
+  if (!comment) {
+    throw new Error('الرجاء كتابة تعليق قبل فتح الصفحات التالية.');
   }
   const displayName = (user.displayName || 'قارئ من الفضاء')
     .trim()
@@ -471,8 +469,10 @@ export async function submitChapterReviewAndUnlock(
       });
     } else if (safeTargetUnlocked > payload.currentUnlockedOrder) {
       const stepUnlock = Math.min(payload.currentUnlockedOrder + 1, safeTargetUnlocked);
+      // Records from the 50-page sections can hold a higher number, which the rules never let drop.
+      const saved = Number((await getDoc(progressRef)).data()?.unlockedChapterOrder ?? 1);
       batch.update(progressRef, {
-        unlockedChapterOrder: stepUnlock,
+        unlockedChapterOrder: Math.max(saved, stepUnlock),
         lastUnlockedByChapterId: safeChapterId,
         lastPage: safeNextPage,
         updatedAt: serverTimestamp(),
@@ -502,6 +502,11 @@ export async function submitChapterReviewAndUnlock(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `chapterReviews/${reviewId}`);
   }
+}
+
+/** Has this reader already rated this section? */
+export async function hasRated(uid: string, chapterId: string): Promise<boolean> {
+  return (await getDoc(doc(db, 'chapterReviews', `${sanitizeId(chapterId, 40)}_${sanitizeId(uid, 128)}`))).exists();
 }
 
 export async function persistLastReadPage(
@@ -625,7 +630,7 @@ export async function fetchAdminData(): Promise<AdminData> {
       const p = d.data();
       return {
         userId: d.id,
-        unlockedChapterOrder: Number(p.unlockedChapterOrder ?? 1),
+        unlockedChapterOrder: unlockedSections(Number(p.unlockedChapterOrder ?? 1), p.lastUnlockedByChapterId),
         lastPage: Number(p.lastPage ?? 1),
         updatedAt: toDate(p.updatedAt),
       };

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Lock, Star, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import { REVIEW_MAX_COMMENT, REVIEW_MIN_COMMENT } from '../lib/reviewLimits';
 import type { ChapterDefinition } from '../lib/types';
 
 const RATING_LABELS: Record<number, string> = {
@@ -46,8 +45,8 @@ export function ChapterGateModal({
     setLocalError(null);
 
     const trimmed = comment.trim();
-    if (trimmed.length < REVIEW_MIN_COMMENT) {
-      setLocalError('اكتب انطباعك في 5 أحرف على الأقل قبل المتابعة.');
+    if (!trimmed) {
+      setLocalError('اكتب تعليقك أولًا، ولو حرفًا واحدًا.');
       return;
     }
 
@@ -150,18 +149,13 @@ export function ChapterGateModal({
 
             {/* Comment Textarea */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="chapter-comment" className="font-medium text-[#CBD4E3]">
-                  تعليقك أو ما لفت انتباهك في الأحداث
-                </label>
-                <span className="text-[#94A0B4] tabular-nums">
-                  {comment.length} / {REVIEW_MAX_COMMENT}
-                </span>
-              </div>
+              <label htmlFor="chapter-comment" className="block text-xs font-medium text-[#CBD4E3]">
+                تعليقك أو ما لفت انتباهك في الأحداث
+              </label>
               <textarea
                 id="chapter-comment"
                 value={comment}
-                onChange={(e) => setComment(e.target.value.slice(0, REVIEW_MAX_COMMENT))}
+                onChange={(e) => setComment(e.target.value)}
                 rows={4}
                 placeholder="اكتب شعورك حول يحيى وأحداث ما قرأته ليصل إلى المؤلف..."
                 className="w-full rounded-xl bg-[#0A0E16] border border-white/12 focus:border-[#E85D2A]/80 focus:outline-none px-4 py-3 text-sm text-[#E8ECF2] placeholder:text-[#5B667A] leading-relaxed resize-none"

@@ -35,6 +35,10 @@ interface PdfReaderViewProps {
   audioEnabled: boolean;
   onChangePage: (page: number) => void;
   onTriggerChapterGate: (chapter: ChapterDefinition) => void;
+  /** The last page of the novel is on screen. */
+  onReachEnd: () => void;
+  /** The closing rating is still missing: its card can't be dismissed. */
+  finalRatingDue: boolean;
   onChangeZoom: (nextZoom: number) => void;
   onChangeTint: (tint: PaperTint) => void;
   onToggleAudio: () => void;
@@ -59,6 +63,8 @@ export function PdfReaderView({
   audioEnabled,
   onChangePage,
   onTriggerChapterGate,
+  onReachEnd,
+  finalRatingDue,
   onChangeZoom,
   onChangeTint,
   onToggleAudio,
@@ -140,7 +146,7 @@ export function PdfReaderView({
   // only when the next page exists and stays within the SAME chapter!
   const rightPageNum = currentPage;
   const candidateLeft = currentPage + 1;
-  // A spread never shows a page from a 50-page section that still needs a rating.
+  // A spread never shows a page from a 100-page section that still needs a rating.
   const showDualSpread =
     !present &&
     candidateLeft <= totalPages &&
@@ -152,6 +158,11 @@ export function PdfReaderView({
   useEffect(() => {
     setEndCardHidden(false);
   }, [currentChapter.id]);
+
+  const atLastPage = !!pdfDoc && highestVisiblePage >= totalPages;
+  useEffect(() => {
+    if (atLastPage) onReachEnd();
+  }, [atLastPage, onReachEnd]);
 
   useEffect(() => {
     publishTint(paperTint);
@@ -230,7 +241,7 @@ export function PdfReaderView({
   };
 
   const isAtChapterEnd = highestVisiblePage >= currentChapter.endPage;
-  // locked = the next chapter starts in a 50-page section that still needs a rating
+  // locked = the next chapter starts in a 100-page section that still needs a rating
   const isNextChapterLocked = nextChapter ? gateIndexForPage(nextChapter.startPage) > unlockedChapterOrder : false;
 
   const handleNext = () => {
@@ -565,19 +576,21 @@ export function PdfReaderView({
       )}
 
       {/* End-of-Chapter Unlock Card */}
-      {isAtChapterEnd && !endCardHidden && !fillPhone && (
+      {isAtChapterEnd && (!endCardHidden || (finalRatingDue && atLastPage)) && !fillPhone && (
         <div
           className="end-card fixed left-1/2 -translate-x-1/2 z-30 w-[min(560px,92vw)] text-center space-y-2 bg-[#0D1119]/95 border border-white/15 rounded-xl px-5 py-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.6)]"
           style={{ bottom: `calc(env(safe-area-inset-bottom) + ${dockSpace + 6}px)` }}
         >
-          <button
-            type="button"
-            onClick={() => setEndCardHidden(true)}
-            aria-label="إغلاق"
-            className="absolute top-1.5 left-2 w-6 h-6 rounded-full text-[#94A0B4] hover:text-white hover:bg-white/10 cursor-pointer text-sm leading-none"
-          >
-            ×
-          </button>
+          {!(finalRatingDue && atLastPage) && (
+            <button
+              type="button"
+              onClick={() => setEndCardHidden(true)}
+              aria-label="إغلاق"
+              className="absolute top-1.5 left-2 w-6 h-6 rounded-full text-[#94A0B4] hover:text-white hover:bg-white/10 cursor-pointer text-sm leading-none"
+            >
+              ×
+            </button>
+          )}
           {nextChapter ? (
             <>
               <p className="font-literary text-lg font-bold text-white">

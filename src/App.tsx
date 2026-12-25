@@ -23,6 +23,7 @@ import {
   fetchOfficialNovelBytes,
   fetchOfficialNovelConfig,
   fetchUserProgress,
+  hasRated,
   persistLastReadPage,
   signInWithGoogle,
   signOutUser,
@@ -197,6 +198,25 @@ function KawkabApp() {
 
   // Modals & Drawers
   const [gateChapter, setGateChapter] = useState<ChapterDefinition | null>(null);
+  // The closing rating is a must too: once the last page is reached, leaving it asks for the rating.
+  // null = not known yet (or offline), which never holds the reader back.
+  const [finished, setFinished] = useState(false);
+  const [finalRated, setFinalRated] = useState<boolean | null>(null);
+  const markFinished = useCallback(() => setFinished(true), []);
+  const uid = user?.uid;
+  useEffect(() => {
+    setFinalRated(null);
+    if (!uid || !finished) return;
+    let stale = false;
+    hasRated(uid, gateSegment(gateIndexForPage(totalPages), totalPages).id).then(
+      (yes) => !stale && setFinalRated(yes),
+      () => {}
+    );
+    return () => {
+      stale = true;
+    };
+  }, [uid, finished, totalPages]);
+  const finalRatingDue = finished && finalRated === false;
   const [gateSubmitting, setGateSubmitting] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -472,8 +492,8 @@ function KawkabApp() {
 
   const performChapterFlipTransition = useCallback(
     async (targetChapter: ChapterDefinition) => {
-      if (gateIndexForPage(targetChapter.startPage) > unlockedChapterOrder) {
-        setGateChapter(gateSegment(unlockedChapterOrder, totalPages));
+      if (finalRatingDue || gateIndexForPage(targetChapter.startPage) > unlockedChapterOrder) {
+        setGateChapter(gateSegment(finalRatingDue ? gateIndexForPage(totalPages) : unlockedChapterOrder, totalPages));
         setGateError(null);
         setStage('chapter_gate');
         return;
@@ -522,24 +542,24 @@ function KawkabApp() {
         }, 1360);
       }, 920);
     },
-    [clearChoreographyTimers, pdfDoc, currentPage, schedule, unlockedChapterOrder, totalPages]
+    [clearChoreographyTimers, pdfDoc, currentPage, schedule, unlockedChapterOrder, totalPages, finalRatingDue]
   );
 
   const handleChangePage = useCallback(
     (targetPage: number) => {
       if (!pdfDoc) return; // the novel is still opening: never move to pages we can't show
       const clamped = Math.max(1, Math.min(totalPages, targetPage));
-      // Rating gate every 50 pages: moving into a section not yet unlocked asks for a rating of
-      // the 50 pages just read.
-      if (gateIndexForPage(clamped) > unlockedChapterOrder) {
-        setGateChapter(gateSegment(unlockedChapterOrder, totalPages));
+      // Rating gate every 100 pages: moving into a section not yet unlocked asks for a rating of
+      // the 100 pages just read. Leaving the last page asks for the closing rating.
+      if (finalRatingDue || gateIndexForPage(clamped) > unlockedChapterOrder) {
+        setGateChapter(gateSegment(finalRatingDue ? gateIndexForPage(totalPages) : unlockedChapterOrder, totalPages));
         setGateError(null);
         setStage('chapter_gate');
         return;
       }
       setCurrentPage(clamped);
     },
-    [chapters, currentChapter, totalPages, unlockedChapterOrder, currentPage, pdfDoc]
+    [chapters, currentChapter, totalPages, unlockedChapterOrder, currentPage, pdfDoc, finalRatingDue]
   );
 
   const handleToggleAudio = () => {
@@ -571,7 +591,7 @@ function KawkabApp() {
     setGateSubmitting(true);
     setGateError(null);
 
-    // gateChapter is a 50-page section: rating it unlocks the next section.
+    // gateChapter is a 100-page section: rating it unlocks the next section.
     const hasNext = gateChapter.endPage < totalPages;
     const nextUnlock = hasNext ? Math.max(unlockedChapterOrder, gateChapter.order + 1) : unlockedChapterOrder;
     const nextStartPage = hasNext ? gateChapter.endPage + 1 : currentPage;
@@ -595,10 +615,11 @@ function KawkabApp() {
       audioEngine.playUnlockChime();
 
       if (hasNext) {
-        showToast(`شكرًا لتقييمك! تم فتح الصفحات ${nextStartPage}–${Math.min(totalPages, nextStartPage + 49)}.`);
+        showToast(`شكرًا لتقييمك! تم فتح الصفحات ${nextStartPage}–${gateSegment(gateChapter.order + 1, totalPages).endPage}.`);
         setStage('reading');
         setCurrentPage(nextStartPage); // the 3D book turns to the next page
       } else {
+        setFinalRated(true);
         setStage('reading');
         showToast('شكرًا لمشاركتك تقييمك الختامي لرواية كوكب النسيان.');
       }
@@ -867,8 +888,10 @@ function KawkabApp() {
                 paperTint={paperTint}
                 audioEnabled={audioEnabled}
                 onChangePage={handleChangePage}
+                onReachEnd={markFinished}
+                finalRatingDue={finalRatingDue}
                 onTriggerChapterGate={() => {
-                  // always rate the 50-page section the reader is in (or just finished)
+                  // always rate the 100-page section the reader is in (or just finished)
                   setGateChapter(gateSegment(Math.min(unlockedChapterOrder, gateIndexForPage(currentPage)), totalPages));
                   setGateError(null);
                   setStage('chapter_gate');

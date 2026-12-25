@@ -22,7 +22,7 @@
         "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "photoURL": { "type": "string", "maxLength": 500 },
         "rating": { "type": "integer" },
-        "comment": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "comment": { "type": "string", "minLength": 1 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

@@ -67,6 +67,7 @@ export const fetchOfficialNovelBytes = lazy('fetchOfficialNovelBytes');
 export const fetchUserProgress = lazy('fetchUserProgress');
 export const persistLastReadPage = lazy('persistLastReadPage');
 export const submitChapterReviewAndUnlock = lazy('submitChapterReviewAndUnlock');
+export const hasRated = lazy('hasRated');
 export const deleteOwnReview = lazy('deleteOwnReview');
 export const testConnection = lazy('testConnection');
 export const fetchAdminData = lazy('fetchAdminData');

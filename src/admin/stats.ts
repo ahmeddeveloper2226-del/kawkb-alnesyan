@@ -1,4 +1,5 @@
 import type { AdminData } from '../lib/types';
+import { PAGES_PER_GATE } from '../lib/novelContent';
 
 export const DAY = 86_400_000;
 
@@ -87,7 +88,7 @@ export function mergePeople(data: AdminData): Person[] {
   const names = new Map(data.reviews.map((r) => [r.userId, r.displayName]));
   for (const g of data.progress) {
     if (people.has(g.userId)) continue;
-    const reached = Math.max(g.lastPage, (g.unlockedChapterOrder - 1) * 50 + 1);
+    const reached = Math.max(g.lastPage, (g.unlockedChapterOrder - 1) * PAGES_PER_GATE + 1);
     people.set(g.userId, {
       key: g.userId,
       uid: g.userId,

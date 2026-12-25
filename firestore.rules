@@ -85,8 +85,7 @@ service cloud.firestore {
         && data.rating >= 1
         && data.rating <= 5
         && data.comment is string
-        && data.comment.size() >= 5
-        && data.comment.size() <= 1000
+        && data.comment.size() >= 1
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
