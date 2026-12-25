@@ -98,6 +98,16 @@ export async function renderPdfPageDataUrl(
   return offscreen.toDataURL('image/jpeg', 0.85);
 }
 
+/** An unprinted page: plain paper in the same tone. */
+export function blankPageDataUrl(): string {
+  const c = document.createElement('canvas');
+  c.width = c.height = 8;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = PAPER_TONE;
+  ctx.fillRect(0, 0, 8, 8);
+  return c.toDataURL('image/png');
+}
+
 // ---------- rendered-page cache: page turns paint instantly from pre-rendered bitmaps ----------
 const pageCache = new Map<string, Promise<HTMLCanvasElement>>();
 const CACHE_LIMIT = 10;

@@ -72,6 +72,23 @@ export function gateIndexForPage(page: number): number {
 }
 
 /**
+ * Two-page spreads start over on the right-hand side at every chapter and every rating section.
+ * Returns the right-hand page of the spread that holds `page`.
+ */
+export function spreadStart(page: number, chapter: ChapterDefinition): number {
+  const first = Math.max(chapter.startPage, (gateIndexForPage(page) - 1) * PAGES_PER_GATE + 1);
+  return page - ((page - first) % 2);
+}
+
+/** The left-hand page facing `right`, or null when the chapter (or section) ends there: blank paper. */
+export function facingPage(right: number, chapter: ChapterDefinition, totalPages: number): number | null {
+  const left = right + 1;
+  return left <= totalPages && left <= chapter.endPage && gateIndexForPage(left) === gateIndexForPage(right)
+    ? left
+    : null;
+}
+
+/**
  * How many 100-page sections a saved progress record opens. Records from when sections were 50 pages
  * (last rated `seg-N`) are converted, rounding up so nobody loses pages they had already opened.
  */

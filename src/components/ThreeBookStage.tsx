@@ -900,20 +900,17 @@ export function ThreeBookStage({
       }
       finishFlip();
       const forward = next.right > prev.right;
-      // Pages of the neighbouring leaf, needed on the far side of the turning sheet.
-      const pageOrBlank = async (n: number | null) =>
-        n && n >= 1 && n <= doc.numPages ? getRenderedPage(doc, n, st.scale) : null;
+      // A side with no page (the chapter ended on the right) is blank paper. Never print the next
+      // page there: it is also on the back of the turning sheet and would be seen twice.
       if (forward) {
         // RTL book: the left-hand leaf lifts and turns over onto the right-hand side.
-        const front = prev.leftCanvas ?? (await pageOrBlank(prev.right + 1));
-        setPage(flipFrontMat, pageTex(front, false));
+        setPage(flipFrontMat, pageTex(prev.leftCanvas, false));
         setPage(flipBackMat, pageTex(next.rightCanvas, true));
-        setPage(leftBaseMat, pageTex(next.leftCanvas ?? (await pageOrBlank(next.right + 1)), false));
+        setPage(leftBaseMat, pageTex(next.leftCanvas, false));
         flip.finish = () => setPage(rightBaseMat, pageTex(next.rightCanvas, false));
         flip.dir = 1;
       } else {
-        const front = next.leftCanvas ?? (await pageOrBlank(next.right + 1));
-        setPage(flipFrontMat, pageTex(front, false));
+        setPage(flipFrontMat, pageTex(next.leftCanvas, false));
         setPage(flipBackMat, pageTex(prev.rightCanvas, true));
         setPage(rightBaseMat, pageTex(next.rightCanvas, false));
         flip.finish = () => setPage(leftBaseMat, pageTex(next.leftCanvas, false));
@@ -1187,6 +1184,8 @@ export function ThreeBookStage({
         aim: () => computeReaderAim(),
         view: () => [viewW, viewH],
         stage: () => stageRef.current,
+        flipping: () => flipPivot.visible,
+        printed: { right: readRightMat, left: readLeftMat, front: flipFrontMat, back: flipBackMat },
       };
     }
 

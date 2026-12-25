@@ -38,8 +38,9 @@ import {
   loadCachedOfficialPdf,
   saveCachedOfficialPdf,
 } from './lib/localPdfStore';
-import { DEFAULT_CHAPTERS, gateIndexForPage, gateSegment, NOVEL_META } from './lib/novelContent';
+import { DEFAULT_CHAPTERS, facingPage, gateIndexForPage, gateSegment, NOVEL_META, spreadStart } from './lib/novelContent';
 import {
+  blankPageDataUrl,
   destroyPdfDocument,
   loadPdfFromBytes,
   renderPdfPageDataUrl,
@@ -506,18 +507,14 @@ function KawkabApp() {
 
       if (pdfDoc) {
         try {
-          const outRight = await renderPdfPageDataUrl(pdfDoc, currentPage, 0.85);
-          const outLeft = await renderPdfPageDataUrl(
-            pdfDoc,
-            Math.min(pdfDoc.numPages, currentPage + 1),
-            0.85
-          );
-          inRight = await renderPdfPageDataUrl(pdfDoc, targetChapter.startPage, 0.85);
-          inLeft = await renderPdfPageDataUrl(
-            pdfDoc,
-            Math.min(pdfDoc.numPages, targetChapter.startPage + 1),
-            0.85
-          );
+          // Exactly the pages of each spread; a side without a page is blank paper.
+          const print = (page: number | null) =>
+            page ? renderPdfPageDataUrl(pdfDoc, page, 0.85) : blankPageDataUrl();
+          const right = spreadStart(currentPage, currentChapter);
+          const outRight = await print(right);
+          const outLeft = await print(facingPage(right, currentChapter, pdfDoc.numPages));
+          inRight = await print(targetChapter.startPage);
+          inLeft = await print(facingPage(targetChapter.startPage, targetChapter, pdfDoc.numPages));
           setCurrentRightPreview(outRight);
           setCurrentLeftPreview(outLeft);
           setNextRightPreview(inRight);
@@ -542,7 +539,7 @@ function KawkabApp() {
         }, 1360);
       }, 920);
     },
-    [clearChoreographyTimers, pdfDoc, currentPage, schedule, unlockedChapterOrder, totalPages, finalRatingDue]
+    [clearChoreographyTimers, pdfDoc, currentPage, schedule, unlockedChapterOrder, totalPages, finalRatingDue, currentChapter]
   );
 
   const handleChangePage = useCallback(
@@ -557,9 +554,10 @@ function KawkabApp() {
         setStage('chapter_gate');
         return;
       }
-      setCurrentPage(clamped);
+      const chapter = chapters.find((c) => clamped >= c.startPage && clamped <= c.endPage);
+      setCurrentPage(present || !chapter ? clamped : spreadStart(clamped, chapter));
     },
-    [chapters, currentChapter, totalPages, unlockedChapterOrder, currentPage, pdfDoc, finalRatingDue]
+    [chapters, currentChapter, totalPages, unlockedChapterOrder, currentPage, pdfDoc, finalRatingDue, present]
   );
 
   const handleToggleAudio = () => {

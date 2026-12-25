@@ -17,7 +17,7 @@ import { musicVolume, setMusicVolume } from '../lib/music';
 import { FullScreenPage } from './FullScreenPage';
 import { getRenderedPage, paintPage, PAPER_TONE, prerenderPages, type PdfDocumentHandle } from '../lib/pdfEngine';
 import type { ChapterDefinition, PaperTint } from '../lib/types';
-import { gateIndexForPage } from '../lib/novelContent';
+import { facingPage, gateIndexForPage, spreadStart } from '../lib/novelContent';
 import { useViewMode } from '../lib/viewMode';
 import { publishSpread, publishTint, useBook3dActive } from '../lib/readerBridge';
 
@@ -144,15 +144,10 @@ export function PdfReaderView({
 
   // Desktop renders authentic Arabic two-page open spread (right = currentPage, left = currentPage + 1)
   // only when the next page exists and stays within the SAME chapter!
-  const rightPageNum = currentPage;
-  const candidateLeft = currentPage + 1;
-  // A spread never shows a page from a 100-page section that still needs a rating.
-  const showDualSpread =
-    !present &&
-    candidateLeft <= totalPages &&
-    candidateLeft <= currentChapter.endPage &&
-    gateIndexForPage(candidateLeft) === gateIndexForPage(currentPage);
-  const leftPageNum = showDualSpread ? candidateLeft : null;
+  const rightPageNum = present ? currentPage : spreadStart(currentPage, currentChapter);
+  // A spread never shows a page from another chapter or from a 100-page section still to be rated.
+  const leftPageNum = present ? null : facingPage(rightPageNum, currentChapter, totalPages);
+  const showDualSpread = leftPageNum !== null;
   const highestVisiblePage = leftPageNum ?? rightPageNum;
 
   useEffect(() => {
@@ -258,15 +253,13 @@ export function PdfReaderView({
       return;
     }
     const step = showDualSpread ? 2 : 1;
-    const nextPage = Math.min(currentChapter.endPage, currentPage + step);
+    const nextPage = Math.min(currentChapter.endPage, rightPageNum + step);
     triggerLocalPage(nextPage, 'next');
   };
 
   const handlePrev = () => {
-    if (currentPage <= 1) return;
-    const step = showDualSpread ? 2 : 1;
-    const prevPage = Math.max(1, currentPage - step);
-    triggerLocalPage(prevPage, 'prev');
+    if (rightPageNum <= 1) return;
+    triggerLocalPage(rightPageNum - 1, 'prev'); // the spread holding the page before this one
   };
 
   useEffect(() => {
