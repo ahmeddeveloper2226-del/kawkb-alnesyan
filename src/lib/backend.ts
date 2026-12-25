@@ -70,3 +70,6 @@ export const submitChapterReviewAndUnlock = lazy('submitChapterReviewAndUnlock')
 export const deleteOwnReview = lazy('deleteOwnReview');
 export const testConnection = lazy('testConnection');
 export const fetchAdminData = lazy('fetchAdminData');
+export const isAdminOpen = lazy('isAdminOpen');
+export const openAdmin = lazy('openAdmin');
+export const closeAdmin = lazy('closeAdmin');

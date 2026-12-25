@@ -1,22 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import type { User } from 'firebase/auth';
 import { Laptop, LogOut, RefreshCw, Search, Smartphone, Star } from 'lucide-react';
-import { fetchAdminData, loadBackend, onAuthChange, signInWithGoogle, signOutUser } from '../lib/backend';
+import { closeAdmin, fetchAdminData, isAdminOpen, openAdmin } from '../lib/backend';
 import { DEFAULT_CHAPTERS, NOVEL_META } from '../lib/novelContent';
 import type { AdminData, ChapterReview } from '../lib/types';
 import { Bars, C, ChartCard, Columns, Donut, Legend, pct } from './charts';
 import { analyse, dayFromNumber, dayNumber, finished, mergePeople, type Person, type Rate } from './stats';
 
 const TOTAL = NOVEL_META.totalPreviewPages;
-const UNLOCKED = 'kawkab-admin';
-// The password keeps curious readers out of this page. What protects the data itself is the
-// database rules: only the author's Google account can read it.
-const PASS_HASH = '4942a6926645e8b275e923de0c2392399d81b7e33cec97fe0cd0565603324fa9';
-
-async function hash(text: string): Promise<string> {
-  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`kawkab-admin:${text}`));
-  return Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
-}
+const UNLOCKED = 'kawkab-admin'; // lets the publishing studio (#/admin) open in this tab
 const session = {
   get: (k: string) => {
     try {
@@ -79,26 +70,31 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 function PasswordScreen({ onOpen }: { onOpen: () => void }) {
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const state = JSON.parse(localStorage.getItem('kawkab-admin-tries') ?? '{"n":0,"until":0}') as { n: number; until: number };
-    const wait = Math.ceil((state.until - Date.now()) / 1000);
-    if (wait > 0) {
-      setError(`محاولات كثيرة. حاول مرة أخرى بعد ${wait} ثانية.`);
-      return;
-    }
     // accept Arabic digits as well
     const typed = value.trim().replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
-    if ((await hash(typed)) === PASS_HASH) {
-      localStorage.removeItem('kawkab-admin-tries');
-      session.set(UNLOCKED, '1');
+    setBusy(true);
+    setError('');
+    try {
+      await openAdmin(typed);
       onOpen();
-      return;
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      setError(
+        code === 'auth/too-many-requests'
+          ? 'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.'
+          : code === 'auth/operation-not-allowed'
+            ? 'لم يُفعَّل الدخول بكلمة المرور بعد. فعّل Email/Password في Firebase Console.'
+            : /invalid|wrong|not-found/.test(code)
+              ? 'كلمة المرور غير صحيحة.'
+              : 'تعذر الاتصال. تأكد من اتصالك بالإنترنت ثم حاول مرة أخرى.'
+      );
+      setValue('');
+    } finally {
+      setBusy(false);
     }
-    const n = state.n + 1;
-    localStorage.setItem('kawkab-admin-tries', JSON.stringify({ n, until: n % 5 === 0 ? Date.now() + 60_000 : 0 }));
-    setError('كلمة المرور غير صحيحة.');
-    setValue('');
   };
   return (
     <Panel title="لوحة الإدارة">
@@ -117,8 +113,8 @@ function PasswordScreen({ onOpen }: { onOpen: () => void }) {
           className="w-full rounded-lg border border-white/20 bg-[#0A0E16] px-3 py-2.5 text-center text-lg text-white outline-none focus:border-[#E85D2A]"
         />
         {error && <p role="alert" className="text-xs text-[#FF8C66]">{error}</p>}
-        <button type="submit" disabled={!value.trim()} className={`${btn} w-full bg-[#C84A1C] text-white hover:bg-[#D9531F]`}>
-          دخول
+        <button type="submit" disabled={busy || !value.trim()} className={`${btn} w-full bg-[#C84A1C] text-white hover:bg-[#D9531F]`}>
+          {busy ? 'جارٍ الدخول…' : 'دخول'}
         </button>
       </form>
     </Panel>
@@ -143,7 +139,7 @@ const select = 'rounded-lg border border-white/15 bg-[#10141C] px-3 py-2 text-sm
 type Show = 'all' | 'signed' | 'guests' | 'interacted' | 'silent';
 type Sort = 'recent' | 'visits' | 'page' | 'time';
 
-function VisitorsTab({ people, now, myUid }: { people: Person[]; now: number; myUid: string }) {
+function VisitorsTab({ people, now }: { people: Person[]; now: number }) {
   const [q, setQ] = useState('');
   const [show, setShow] = useState<Show>('all');
   const [sort, setSort] = useState<Sort>('recent');
@@ -234,7 +230,6 @@ function VisitorsTab({ people, now, myUid }: { people: Person[]; now: number; my
                   <td className={cell}>
                     <span className="flex items-center gap-2 font-medium text-white">
                       <span className="break-words">{nameOf(p)}</span>
-                      {p.uid === myUid && <span className="rounded bg-white/10 px-1.5 text-[11px] font-normal text-[#C9D2E0]">أنت</span>}
                       {p.devices.includes('phone') && <Smartphone className="h-3.5 w-3.5 shrink-0 text-[#A8B4C8]" aria-label="هاتف" />}
                       {p.devices.includes('laptop') && <Laptop className="h-3.5 w-3.5 shrink-0 text-[#A8B4C8]" aria-label="كمبيوتر" />}
                     </span>
@@ -539,7 +534,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
-function Dashboard({ user, load }: { user: Pick<User, 'uid' | 'email'>; load: () => Promise<AdminData> }) {
+function Dashboard({ load }: { load: () => Promise<AdminData> }) {
   const [tab, setTab] = useState<Tab>('visitors');
   const [data, setData] = useState<AdminData | null>(null);
   const [loadedAt, setLoadedAt] = useState(Date.now());
@@ -573,7 +568,7 @@ function Dashboard({ user, load }: { user: Pick<User, 'uid' | 'email'>; load: ()
           type="button"
           onClick={() => {
             session.set(UNLOCKED, null);
-            location.reload();
+            void closeAdmin().finally(() => location.reload());
           }}
           className={`${btn} flex items-center gap-2 border border-white/15 text-[#E8ECF2] hover:bg-white/5`}
         >
@@ -605,7 +600,7 @@ function Dashboard({ user, load }: { user: Pick<User, 'uid' | 'email'>; load: ()
         </p>
       )}
       {!data && !error && <p className="py-20 text-center text-sm text-[#A8B4C8]">جارٍ تحميل البيانات…</p>}
-      {data && tab === 'visitors' && <VisitorsTab people={people} now={loadedAt} myUid={user.uid} />}
+      {data && tab === 'visitors' && <VisitorsTab people={people} now={loadedAt} />}
       {data && tab === 'analysis' && <AnalysisTab people={people} now={loadedAt} />}
       {data && tab === 'ratings' && <RatingsTab reviews={data.reviews} />}
       <footer className="mt-8 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[#A8B4C8]">
@@ -616,61 +611,24 @@ function Dashboard({ user, load }: { user: Pick<User, 'uid' | 'email'>; load: ()
   );
 }
 
-function AccountGate() {
-  const [ready, setReady] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
-  const [author, setAuthor] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    void loadBackend().catch(() => setError('تعذر الاتصال بالإنترنت. أعد فتح الصفحة.'));
-    return onAuthChange(async (u) => {
-      const m = await loadBackend();
-      setAuthor(m.isAuthorUser(u));
-      setUser(u);
-      setReady(true);
-    });
-  }, []);
-  if (ready && user && author) return <Dashboard user={user} load={fetchAdminData} />;
-
-  const signIn = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      if (user) await signOutUser();
-      await signInWithGoogle();
-    } catch {
-      setError('تعذر تسجيل الدخول. اسمح بالنوافذ المنبثقة ثم حاول مرة أخرى.');
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Panel title="لوحة الإدارة">
-      <p className="mt-3 text-sm leading-relaxed text-[#C9D2E0]">
-        {!ready
-          ? 'لحظة من فضلك…'
-          : user
-            ? `الحساب ${user.email ?? ''} ليس حساب المؤلف.`
-            : 'ادخل بحساب Google الخاص بالمؤلف. يلزم ذلك مرة واحدة على كل جهاز لحماية بيانات القراء.'}
-      </p>
-      {error && <p role="alert" className="mt-3 text-xs text-[#FF8C66]">{error}</p>}
-      {ready && (
-        <button type="button" onClick={() => void signIn()} disabled={busy} className={`${btn} mt-5 w-full bg-white text-[#10141C] hover:bg-[#E8ECF2]`}>
-          {user ? 'الدخول بحساب آخر' : 'المتابعة بحساب Google'}
-        </button>
-      )}
-    </Panel>
-  );
-}
-
 export function AdminApp() {
-  const [open, setOpen] = useState(() => session.get(UNLOCKED) === '1');
-  if (!open) return <PasswordScreen onOpen={() => setOpen(true)} />;
+  const [open, setOpen] = useState<boolean | null>(null); // null: finding out
+  const enter = useCallback(() => {
+    session.set(UNLOCKED, '1');
+    setOpen(true);
+  }, []);
+  useEffect(() => {
+    isAdminOpen().then(
+      (yes) => (yes ? enter() : setOpen(false)),
+      () => setOpen(false)
+    );
+  }, [enter]);
+
   if (import.meta.env.DEV) {
     // local design checks with made-up readers, never part of the published site
     const demo = (window as unknown as { __demo?: AdminData }).__demo;
-    if (demo) return <Dashboard user={{ uid: 'u0', email: null }} load={async () => demo} />;
+    if (demo) return <Dashboard load={async () => demo} />;
   }
-  return <AccountGate />;
+  if (open === null) return null;
+  return open ? <Dashboard load={fetchAdminData} /> : <PasswordScreen onOpen={enter} />;
 }

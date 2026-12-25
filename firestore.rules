@@ -29,6 +29,13 @@ service cloud.firestore {
         && request.auth.token.email == 'ahmedmmohamed082@gmail.com';
     }
 
+    // The admin panel's login (/admin). Create this user once in Firebase Console > Authentication.
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'admin@forget-planet.firebaseapp.com'
+        && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -180,7 +187,7 @@ service cloud.firestore {
     }
 
     // One record per reader and device, written by the site itself (src/lib/visits.ts), also before
-    // signing in. The id is random and never shown, and only the author can read any of it.
+    // signing in. The id is random and never shown, and only the admin login can read any of it.
     function isValidVisitor(data) {
       return data.keys().hasAll([
           'device', 'firstSeen', 'lastSeen', 'visits', 'clicks', 'seconds', 'lastPage', 'maxPage', 'days', 'hours'
@@ -219,7 +226,7 @@ service cloud.firestore {
       // (the site checks before saving), and list must be provable from the query itself.
       allow get: if isValidId(reviewId);
 
-      allow list: if request.query.limit <= 200 || isAuthor();
+      allow list: if request.query.limit <= 200 || isAdmin();
 
       allow create: if isVerifiedUser()
         && isValidId(reviewId)
@@ -254,7 +261,7 @@ service cloud.firestore {
     }
 
     match /visitors/{visitorId} {
-      allow read: if isAuthor();
+      allow read: if isAdmin();
 
       allow create: if visitorId.matches('^[a-f0-9]{32}$')
         && isValidVisitor(incoming())
@@ -281,9 +288,9 @@ service cloud.firestore {
     match /userProgress/{userId} {
       allow get: if isSignedIn()
         && isValidId(userId)
-        && (userId == request.auth.uid || isAuthor());
+        && (userId == request.auth.uid || isAdmin());
 
-      allow list: if isAuthor();
+      allow list: if isAdmin();
 
       allow create: if isVerifiedUser()
         && isValidId(userId)

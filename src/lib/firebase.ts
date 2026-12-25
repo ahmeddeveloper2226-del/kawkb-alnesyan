@@ -1,12 +1,14 @@
-import { initializeApp } from 'firebase/app';
+import { getApps, initializeApp } from 'firebase/app';
 import { getAnalytics, isSupported as analyticsSupported } from 'firebase/analytics';
 import {
   browserLocalPersistence,
+  browserSessionPersistence,
   getAuth,
   onAuthStateChanged,
   getRedirectResult,
   GoogleAuthProvider,
   setPersistence,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   type User,
@@ -602,8 +604,35 @@ export async function deleteOwnReview(reviewId: string): Promise<void> {
   }
 }
 
-/** Everything the admin panel shows. The rules let only the author's account read it. */
+/**
+ * The admin panel's own login, used behind its password box: Firebase checks the password, so it is
+ * nowhere in the site's code. A separate app instance keeps the reader's Google session untouched.
+ * Must match isAdmin() in firestore.rules.
+ */
+const ADMIN_EMAIL = 'admin@forget-planet.firebaseapp.com';
+function adminApp() {
+  return getApps().find((a) => a.name === 'admin') ?? initializeApp(firebaseConfig, 'admin');
+}
+
+/** Still open from before a refresh of the same tab? */
+export async function isAdminOpen(): Promise<boolean> {
+  const a = getAuth(adminApp());
+  await setPersistence(a, browserSessionPersistence);
+  await a.authStateReady();
+  return a.currentUser?.email === ADMIN_EMAIL;
+}
+export async function openAdmin(password: string): Promise<void> {
+  const a = getAuth(adminApp());
+  await setPersistence(a, browserSessionPersistence); // asks again once the tab is closed
+  await signInWithEmailAndPassword(a, ADMIN_EMAIL, `kawkab-${password}`); // Firebase wants 6+ characters
+}
+export async function closeAdmin(): Promise<void> {
+  await signOut(getAuth(adminApp()));
+}
+
+/** Everything the admin panel shows. The rules let only the admin login read it. */
 export async function fetchAdminData(): Promise<AdminData> {
+  const db = getFirestore(adminApp());
   const [visitors, progress, reviews] = await Promise.all([
     getDocs(query(collection(db, 'visitors'), orderBy('lastSeen', 'desc'), limit(5000))),
     getDocs(query(collection(db, 'userProgress'), limit(5000))),
