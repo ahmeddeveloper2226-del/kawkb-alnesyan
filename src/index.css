@@ -36,6 +36,14 @@
   }
 }
 
+/* Letters embedded in index.html: right from the first moment, no font swap. */
+.font-title {
+  font-family: "Kawkab Title", var(--font-display);
+}
+.font-intro {
+  font-family: "Kawkab Intro", var(--font-sans);
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

@@ -15,7 +15,7 @@ export function CinematicIntro({ onSkip, leaving = false }: CinematicIntroProps)
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-30 flex flex-col items-center justify-center px-6 text-center select-none"
+      className="font-intro fixed inset-0 z-30 flex flex-col items-center justify-center px-6 text-center select-none"
       role="region"
       aria-label="المقدمة السينمائية لرواية كوكب النسيان"
     >
@@ -35,7 +35,7 @@ export function CinematicIntro({ onSkip, leaving = false }: CinematicIntroProps)
         </p>
 
         <h1
-          className="anim-title-zoom-out font-literary font-bold text-[#F5F8FC] leading-[1.15]"
+          className="anim-title-zoom-out font-title font-bold text-[#F5F8FC] leading-[1.15]"
           style={{
             fontSize: 'clamp(2.5rem, 13vw, 7.8rem)',
             textShadow:

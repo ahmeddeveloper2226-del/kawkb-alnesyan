@@ -515,6 +515,18 @@ function KawkabApp() {
         setStage('chapter_gate');
         return;
       }
+      if (!pdfDoc) return;
+      // Chapters turn like any other page. Only the journey chapter, where the orchestral theme
+      // starts, gets the cinematic zoom-out.
+      if (targetChapter.startPage !== journeyStartPage) {
+        if (flipTargetChapter) {
+          clearChoreographyTimers();
+          setFlipTargetChapter(null);
+          setStage('reading');
+        }
+        setCurrentPage(targetChapter.startPage);
+        return;
+      }
       clearChoreographyTimers();
       setFlipTargetChapter(targetChapter);
 
@@ -555,7 +567,7 @@ function KawkabApp() {
         }, 1360);
       }, 920);
     },
-    [clearChoreographyTimers, pdfDoc, currentPage, schedule, unlockedChapterOrder, totalPages, finalRatingDue, currentChapter]
+    [clearChoreographyTimers, pdfDoc, currentPage, schedule, unlockedChapterOrder, totalPages, finalRatingDue, currentChapter, journeyStartPage, flipTargetChapter]
   );
 
   const handleChangePage = useCallback(
@@ -732,7 +744,7 @@ function KawkabApp() {
             if (isAdminRoute) window.location.hash = '';
             runOpeningSequence();
           }}
-          className="brand-title font-literary text-xl sm:text-2xl font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
+          className="brand-title font-title text-xl sm:text-2xl font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
         >
           {NOVEL_META.title}
         </button>
