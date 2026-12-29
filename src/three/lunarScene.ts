@@ -20,6 +20,7 @@ import { generateTerrain, LAND as LAND_XZ, PLANET_RADIUS, terrainHeight, type Te
  */
 export interface LunarSceneOptions {
   skyUrl: string;
+  planetUrl: string;
   reducedMotion: boolean;
   /** Sky + terrain are on screen (ship may still be streaming in). */
   onSceneReady?: () => void;
@@ -39,6 +40,10 @@ export interface LunarSceneHandle {
   setMood: (mood: StoryMood) => void;
   /** Bring the black hole to the middle of the screen (a memory flies into it). */
   setHoleFocus: (on: boolean) => void;
+  /** The chapters whose stars are lit in the sky. */
+  setStars: (orders: number[]) => void;
+  /** The novel is over: the stars gather and write «ليل» (false: they go home). */
+  setFinale: (on: boolean) => void;
   /** The hole swells for a moment: it has swallowed something. */
   pulseHole: () => void;
   dispose: () => void;
@@ -198,8 +203,8 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   let disposed = false;
 
   // ---------- background: lensed sky + black hole ----------
-  const sky = createSkyBlackHole(opts.skyUrl);
-  scene.add(sky.mesh);
+  const sky = createSkyBlackHole(opts.skyUrl, opts.planetUrl);
+  scene.add(sky.mesh, sky.stars.points);
   disposables.push(sky);
 
   // ---------- lighting ----------
@@ -926,9 +931,11 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     camera.position.copy(camPos);
     camera.lookAt(camLook);
     updateMood(dt, now);
+    sky.stars.update(dt);
+    if (sky.stars.gliding()) stage.boost(120);
     sky.update(time, {
       readBlend,
-      dawn: mood.dawn * (1 - focus),
+      dawn: mood.dawn * (1 - focus) * (1 - 0.6 * sky.stars.form()),
       dark: mood.dark,
       hole: mood.hole,
       focus: focus * (1 + 0.14 * pulse),
@@ -955,7 +962,8 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     still: () =>
       reading && terrainReady && modelLoaded && readBlend > 0.997 && dustAlive <= 0 && missionT > T_TOUCHDOWN + 3 &&
       Math.abs(smPx) + Math.abs(smPy) < 0.004 &&
-      focus === 0 && focusTarget === 0 &&
+      focus === 0 && focusTarget === 0 && !sky.stars.gliding() &&
+      (stage.boosted() || !sky.stars.lighting()) &&
       (stage.boosted() || !moodMoving()) && // the light changes live, but waits while a page turns
       !sky.meteorVisible(performance.now() / 1000), // a shooting star glides, so draw it live
     resize: layout,
@@ -995,6 +1003,11 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     setHoleFocus: (on) => {
       focusTarget = on ? 1 : 0;
       if (on) stage.boost(400);
+    },
+    setStars: sky.stars.setLit,
+    setFinale: (on) => {
+      sky.stars.setForming(on);
+      stage.boost(400);
     },
     pulseHole: () => {
       pulse = 1;

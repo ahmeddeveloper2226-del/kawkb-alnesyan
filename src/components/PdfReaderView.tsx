@@ -11,6 +11,7 @@ import {
   VolumeX,
   Maximize2,
   Minimize2,
+  Send,
 } from 'lucide-react';
 import { VolumeSlider } from './VolumeSlider';
 import { musicVolume, setMusicVolume } from '../lib/music';
@@ -39,6 +40,12 @@ interface PdfReaderViewProps {
   onReachEnd: () => void;
   /** The closing rating is still missing: its card can't be dismissed. */
   finalRatingDue: boolean;
+  /** The closing rating has been given. */
+  finalRated: boolean;
+  /** Close the book: the stars write their word. */
+  onCloseBook: () => void;
+  /** Opens the message to the planet (only once the reader has passed the chapter that offers it). */
+  onMemory?: () => void;
   onChangeZoom: (nextZoom: number) => void;
   onChangeTint: (tint: PaperTint) => void;
   onToggleAudio: () => void;
@@ -67,6 +74,9 @@ export function PdfReaderView({
   onTriggerChapterGate,
   onReachEnd,
   finalRatingDue,
+  finalRated,
+  onCloseBook,
+  onMemory,
   onChangeZoom,
   onChangeTint,
   onToggleAudio,
@@ -627,17 +637,17 @@ export function PdfReaderView({
           ) : (
             <>
               <p className="font-literary text-lg font-bold text-white">
-                أتممت قراءة فصول هذه النسخة من كوكب النسيان
+                أتممت قراءة كوكب النسيان
               </p>
               <p className="text-xs sm:text-sm text-[#A8B4C8] leading-relaxed">
-                اترك تقييمك وتعليقك الختامي ليصل إلى المؤلف.
+                {finalRated ? 'أغلق الكتاب، وانظر إلى نجومك.' : 'اترك تقييمك وتعليقك الختامي ليصل إلى المؤلف.'}
               </p>
               <button
                 type="button"
-                onClick={() => onTriggerChapterGate(currentChapter)}
+                onClick={() => (finalRated ? onCloseBook() : onTriggerChapterGate(currentChapter))}
                 className="px-5 py-2 rounded-lg bg-[#E85D2A] hover:bg-[#F26C3A] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
-                إضافة تقييمك وتعليقك
+                {finalRated ? 'أغلق الكتاب' : 'إضافة تقييمك وتعليقك'}
               </button>
             </>
           )}
@@ -659,6 +669,11 @@ export function PdfReaderView({
             <ChevronLeft className="w-4 h-4" />
           </button>
           <div className="w-[1px] h-4 bg-white/15 mx-1" />
+          {onMemory && (
+            <button type="button" onClick={onMemory} aria-label="رسالة إلى كوكب النسيان" title="رسالة إلى كوكب النسيان" className="p-2 rounded-full text-white cursor-pointer">
+              <Send className="w-4 h-4" />
+            </button>
+          )}
           <button type="button" onClick={() => onTogglePresent(false)} aria-label="الخروج من ملء الشاشة" className="p-2 rounded-full text-white cursor-pointer">
             <Minimize2 className="w-4 h-4" />
           </button>

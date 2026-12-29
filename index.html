@@ -72,6 +72,7 @@
           document.head.appendChild(l);
         };
         add('./sky.webp?v=%BUILD_ID%', 'image', 'image/webp'); // same assets on phone and PC
+        add('./planet.webp?v=%BUILD_ID%', 'fetch');
         add('./models/ship.glb?v=%BUILD_ID%', 'fetch');
       })();
     </script>

@@ -9,7 +9,7 @@ export const NOVEL_META = {
   author: 'أحمد وسام',
   tagline: 'حين يصبح الهروب من الذكريات مغامرة إلى ما وراء حدود الكون',
   vessel: 'ORORA 7',
-  totalPreviewPages: 250,
+  totalPreviewPages: 246,
 };
 
 /**
@@ -61,7 +61,7 @@ export const DEFAULT_CHAPTERS: ChapterDefinition[] = [
   { id: 'ch-42', order: 42, title: 'ما لم يكن واضحًا', subtitle: 'الفصل 42 · الصفحات 231–237', startPage: 231, endPage: 237 },
   { id: 'ch-43', order: 43, title: 'العودة إلى الذات', subtitle: 'الفصل 43 · الصفحات 238–240', startPage: 238, endPage: 240 },
   { id: 'ch-44', order: 44, title: 'خطوات على دروب الماضي', subtitle: 'الفصل 44 · الصفحات 241–242', startPage: 241, endPage: 242 },
-  { id: 'ch-45', order: 45, title: 'السكون الذي يسبق الكلمات', subtitle: 'الفصل 45 · الصفحات 243–250', startPage: 243, endPage: 250 },
+  { id: 'ch-45', order: 45, title: 'السكون الذي يسبق الكلمات', subtitle: 'الفصل 45 · الصفحات 243–246', startPage: 243, endPage: 246 },
 ];
 
 /** A mandatory rating is asked after every 100 pages read (not per chapter), and at the end. */

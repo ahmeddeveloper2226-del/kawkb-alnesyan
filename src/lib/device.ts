@@ -15,6 +15,11 @@ export function skyUrl(): string {
   return `${import.meta.env.BASE_URL}sky.webp?v=${__BUILD_ID__}`;
 }
 
+/** The ringed planet, sharp and with its own outline (drawn over the sky's small copy of it). */
+export function planetUrl(): string {
+  return `${import.meta.env.BASE_URL}planet.webp?v=${__BUILD_ID__}`;
+}
+
 /**
  * Started from main.tsx before React even renders, so the ship downloads in parallel with
  * the JavaScript bundle instead of after the 3D engine boots.

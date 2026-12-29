@@ -19,6 +19,8 @@ interface ThreeBookStageProps {
   onSkipIntro?: () => void;
   /** While reading: the book sinks out of view, and comes back when false. */
   away?: boolean;
+  /** The novel is over: the book closes, then sinks away (false: it comes back open). */
+  closed?: boolean;
 }
 
 const _vec3 = new THREE.Vector3();
@@ -229,7 +231,10 @@ export function ThreeBookStage({
   flipLabelOrder,
   onSkipIntro,
   away = false,
+  closed = false,
 }: ThreeBookStageProps) {
+  const closedRef = useRef(closed);
+  closedRef.current = closed;
   const awayRef = useRef(away);
   awayRef.current = away;
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -834,6 +839,9 @@ export function ThreeBookStage({
     // Everything the flat reading spread hides completely (covers, page stacks, spine, corners).
     const behindSpread = bookRoot.children.filter((o) => o !== readGroup && o !== flipPivot && o !== ribbon);
     let readingSince = 0;
+    let closeT0: number | null = null;
+    let closeFade = 1;
+    const closeFrom = new THREE.Vector3();
     const pageTex = (canvas: HTMLCanvasElement | null, mirrored: boolean): THREE.Texture => {
       const c = canvas ?? blankCanvas;
       let id = canvasIds.get(c);
@@ -1069,7 +1077,36 @@ export function ThreeBookStage({
         lastStageSeen = cur;
       }
 
-      if (cur === 'reading' || cur === 'chapter_gate') {
+      const closing = closedRef.current && cur === 'reading';
+      if (closing && closeT0 === null) {
+        closeT0 = now;
+        closeFrom.copy(camera.position);
+        finishFlip();
+      } else if (!closing && closeT0 !== null) {
+        // back to the novel: the book returns from below, already open
+        closeT0 = null;
+        frontPivot.rotation.y = Math.PI * 0.995;
+        bookRoot.position.set(-BOOK_W / 2, -9, 0);
+        bookRoot.rotation.set(0, 0, 0);
+      }
+      if (closing) {
+        // the opening, backwards: step back, shut the cover, and leave the sky to the stars
+        const T = (now - closeT0!) / 1000;
+        const back = smootherstep(T / 1.3);
+        const open = 1 - easeInOutCubic((T - 0.6) / 1.5);
+        const sink = smootherstep((T - 2.6) / 1.6);
+        stageR.boost(sink < 1 ? 120 : 0);
+        bookRoot.visible = sink < 1;
+        flipPivot.visible = false;
+        frontPivot.rotation.y = open * Math.PI * 0.995;
+        bookRoot.position.set((-BOOK_W / 2) * open, -9 * sink, 0);
+        bookRoot.rotation.set(0.1 * back, 0, 0);
+        const baseZ = THREE.MathUtils.lerp(isNarrow ? 9.6 : 7.6, isNarrow ? 11 : 8.3, open);
+        camera.position.set(closeFrom.x * (1 - back), closeFrom.y * (1 - back), THREE.MathUtils.lerp(closeFrom.z, baseZ, back));
+        lookTarget.set(camera.position.x, camera.position.y, 0);
+        readingSince = 0;
+        closeFade = smootherstep((open - 0.85) / 0.15);
+      } else if (cur === 'reading' || cur === 'chapter_gate') {
         // The open book IS the reader: hold it flat, camera locked onto the page rectangle.
         const gone = awayRef.current;
         bookRoot.visible = !gone || bookRoot.position.y > -8.5;
@@ -1178,7 +1215,7 @@ export function ThreeBookStage({
       behindSpread.forEach((o) => (o.visible = !covered));
       if (cur !== 'rise_spin' && cur !== 'opening' && cur !== 'zoom_in') {
         introT0 = null;
-        readFade = cur === 'reading' || cur === 'chapter_gate' || cur === 'zoom_out' || cur === 'flipping' ? 1 : 0;
+        readFade = closing ? closeFade : cur === 'reading' || cur === 'chapter_gate' || cur === 'zoom_out' || cur === 'flipping' ? 1 : 0;
         halo.material.opacity = 0;
       }
       readGroup.visible = readFade > 0.001;

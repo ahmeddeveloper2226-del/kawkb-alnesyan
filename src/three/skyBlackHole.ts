@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { loadTexture } from './loadTexture';
+import { createMemoryStars } from './memoryStarField';
 
 /**
- * Background: the star plate is drawn ONCE into a texture (stars, Milky Way, bright stars), and
+ * Background: the sky plate is drawn ONCE into a texture (faint glow, the ringed planet), and
  * every frame only a cheap copy of it is shown. The black hole is computed per frame only inside
  * its own small box, so the per-frame cost is a fraction of a full-screen shader.
  *
@@ -31,6 +32,7 @@ export interface SkyLook {
 
 export interface SkyBlackHole {
   mesh: THREE.Mesh;
+  stars: ReturnType<typeof createMemoryStars>;
   /** Render the sky into its half-resolution target (call once per frame before the main pass). */
   prepass: (renderer: THREE.WebGLRenderer) => void;
   /** Compile the sky shader ahead of time (non-blocking). */
@@ -44,9 +46,10 @@ export interface SkyBlackHole {
 
 const SKY_ASPECT = 1376 / 768;
 
-export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBlackHole {
+export function createSkyBlackHole(skyUrl: string, planetUrl: string, onReady?: () => void): SkyBlackHole {
   const uniforms = {
     uSky: { value: null as THREE.Texture | null },
+    uPlanet: { value: null as THREE.Texture | null },
     uReady: { value: 0 },
     uRes: { value: new THREE.Vector2(1, 1) },
     uSkyScale: { value: new THREE.Vector2(1, 1) },
@@ -63,12 +66,20 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
 
   let skyDirty = true;
   let pendingUpload: THREE.WebGLRenderer | null = null;
-  const tex = loadTexture(skyUrl, () => {
-    if (pendingUpload) pendingUpload.initTexture(tex);
+  let loaded = 0;
+  const onLoad = () => {
+    if (++loaded < 2) return;
+    if (pendingUpload) [tex, planet].forEach((t) => pendingUpload!.initTexture(t));
     uniforms.uReady.value = 1;
     skyDirty = true;
     onReady?.();
-  });
+  };
+  const planet = loadTexture(planetUrl, onLoad);
+  planet.colorSpace = THREE.NoColorSpace;
+  planet.generateMipmaps = true;
+  planet.minFilter = THREE.LinearMipmapLinearFilter;
+  uniforms.uPlanet.value = planet;
+  const tex = loadTexture(skyUrl, onLoad);
   tex.colorSpace = THREE.NoColorSpace; // sample raw sRGB values: background is output untouched
   tex.minFilter = THREE.LinearFilter;
   tex.generateMipmaps = false;
@@ -89,6 +100,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform sampler2D uSky;
+      uniform sampler2D uPlanet;
       uniform float uReady;
       uniform vec2 uRes;
       uniform vec2 uSkyScale;
@@ -102,84 +114,21 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
         p += dot(p, p + 45.32);
         return fract(p.x * p.y);
       }
-      float vnoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        float a = hash(i);
-        float b = hash(i + vec2(1.0, 0.0));
-        float c = hash(i + vec2(0.0, 1.0));
-        float d = hash(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-      }
-      float fbm2(vec2 p) {
-        float v = 0.0;
-        float a = 0.5;
-        for (int i = 0; i < 3; i++) {
-          v += a * vnoise(p);
-          p *= 2.03;
-          a *= 0.5;
-        }
-        return v;
-      }
-
-      // Real-size point stars at native resolution (resolution independent, anti-aliased),
-      // denser and brighter along the Milky Way, with colour temperatures and slow scintillation.
-      vec3 starLayer(vec2 p, float cell, float density, float bright) {
-        vec2 g = p / cell;
-        vec2 id = floor(g);
-        float h = hash(id);
-        if (h > density) return vec3(0.0);
-        vec2 off = (vec2(hash(id + 11.7), hash(id + 3.9)) - 0.5) * 0.6;
-        vec2 d = (fract(g) - 0.5 - off) * cell; // in CSS pixels
-        float size = 0.5 + 0.55 * hash(id + 5.1);
-        float b = pow(hash(id + 9.3), 5.0) * bright + 0.1;
-        float tw = 1.0;
-        float core = exp(-dot(d, d) / (size * size));
-        vec3 tint = mix(vec3(1.0, 0.8, 0.6), vec3(0.7, 0.83, 1.0), hash(id + 7.7));
-        tint = mix(vec3(1.0), tint, 0.6);
-        return tint * core * b * tw;
-      }
-      vec3 starField(vec2 p, float milky) {
-        vec3 s = starLayer(p, 9.0, 0.5, 0.9) * (0.25 + 3.0 * milky);
-        s += starLayer(p + 37.0, 23.0, 0.6, 1.8);
-        s += starLayer(p + 91.0, 61.0, 0.65, 3.2);
-        return s;
-      }
-
-      vec3 skyAt(vec2 px) {
+      vec4 skyAt(vec2 px) {
         vec2 uv = px / uRes;
         uv = (uv - 0.5) * uSkyScale + 0.5 + uFocus + uPar;
-        vec3 c = texture2D(uSky, uv).rgb;
-        // The photo provides the soft Milky Way glow; gentle lift only (strong boosts exposed
-        // compression blocks). Crisp point stars are drawn procedurally on top (starField).
-        float l = dot(c, vec3(0.299, 0.587, 0.114));
-        c *= 0.92 + 0.45 * smoothstep(0.04, 0.4, l);
-        c = mix(vec3(l), c, 1.15);
-        vec2 cssP = (uv) * (uRes / uDpr) / uSkyScale; // star coordinates follow the sky drift
-        c += starField(cssP, l);
-        return max(c, 0.0);
-      }
-
-      // A few bright foreground stars with soft diffraction spikes.
-      vec3 brightStars(vec2 px) {
-        vec3 acc = vec3(0.0);
-        for (int i = 0; i < 6; i++) {
-          float fi = float(i);
-          vec2 sp = vec2(hash(vec2(fi, 7.1)), 0.42 + 0.56 * hash(vec2(3.3, fi))) * uRes;
-          vec2 d = (px - sp) / uDpr;
-          float tw = 1.0;
-          float core = exp(-dot(d, d) / 2.2);
-          float spikes = exp(-abs(d.x) * 0.09) * exp(-d.y * d.y / 0.5) + exp(-abs(d.y) * 0.09) * exp(-d.x * d.x / 0.5);
-          vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.9, 0.75), hash(vec2(fi, 2.0)));
-          acc += tint * (core * 1.4 + spikes * 0.35) * tw * (0.5 + 0.5 * hash(vec2(fi, 9.0)));
-        }
-        return acc;
+        vec3 c = min(texture2D(uSky, uv).rgb, 0.12) * 1.5; // only the soft glow: no stars in it
+        c += (hash(px) - 0.5) / 128.0; // no visible steps
+        // The planet: a solid body. Its coverage goes to alpha, so no light or star shows through it.
+        vec2 d = (uv - vec2(0.7827, 0.7026)) * vec2(1.0, 768.0 / 1376.0) / 0.18773;
+        vec4 body = texture2D(uPlanet, vec2(d.x, d.y * 1.6) + 0.5);
+        if (max(abs(d.x), abs(d.y * 1.6)) > 0.5) body = vec4(0.0);
+        return vec4(mix(max(c, 0.0), body.rgb, body.a), body.a);
       }
 
       void main() {
         vec2 px = gl_FragCoord.xy;
-        gl_FragColor = vec4(skyAt(px) + brightStars(px), 1.0);
+        gl_FragColor = skyAt(px);
       }
     `,
   });
@@ -209,7 +158,9 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
     uDawn: uniforms.uDawn,
     uDark: uniforms.uDark,
     uHorizon: uniforms.uHorizon,
+    uStars: { value: 0 },
   };
+  const stars = createMemoryStars(blitUniforms);
   const blitMat = new THREE.ShaderMaterial({
     uniforms: blitUniforms,
     depthTest: false,
@@ -237,6 +188,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
       uniform float uDawn;
       uniform float uDark;
       uniform float uHorizon;
+      uniform float uStars; // how much of the sky is lit
       varying vec2 vUv;
 
       float hash(vec2 p) {
@@ -302,7 +254,9 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
 
       void main() {
         vec2 px = vUv * uRes;
-        vec3 col = texture2D(uTex, vUv).rgb;
+        vec4 plate = texture2D(uTex, vUv);
+        float open = 1.0 - plate.a; // 0 on the planet: it is solid
+        vec3 col = plate.rgb * mix(1.0, 0.35 + 0.65 * uStars, open);
 
         // --- the sky follows the story: night closes in, or morning rises from the horizon ---
         col *= mix(vec3(1.0), vec3(0.42, 0.5, 0.66), uDark);
@@ -310,10 +264,9 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
           float h = max(vUv.y - uHorizon, 0.0) / max(1.0 - uHorizon, 0.05);
           float side = mix(1.0, 0.45, smoothstep(0.1, 1.0, vUv.x)); // the sun is on the left
           float low = exp(-h * 3.4) * side;
-          col *= 1.0 - uDawn * 0.6 * exp(-h * 1.8); // stars fade near the light
           vec3 morning = mix(vec3(0.98, 0.56, 0.26), vec3(0.56, 0.3, 0.42), smoothstep(0.0, 0.34, h));
           morning = mix(morning, vec3(0.16, 0.2, 0.42), smoothstep(0.25, 0.8, h));
-          col += uDawn * (morning * low * 0.72 + vec3(0.035, 0.045, 0.1) * (1.0 - h * 0.6));
+          col += open * uDawn * (morning * low * 0.72 + vec3(0.035, 0.045, 0.1) * (1.0 - h * 0.6));
           col += (hash(floor(px)) - 0.5) / 160.0; // no visible steps in the gradient
         }
         vec2 qs = (px - uBH) / uRs; // screen-aligned, in shadow radii
@@ -377,7 +330,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
             float perp = abs(rel.x * dir.y - rel.y * dir.x);
             float L = 120.0 * uDpr;
             if (along > 0.0 && along < L) {
-              float m = (1.0 - along / L) * exp(-perp * perp / (0.9 * uDpr * uDpr)) * sin(pr * 3.14159);
+              float m = (1.0 - along / L) * exp(-perp * perp / (0.9 * uDpr * uDpr)) * sin(pr * 3.14159) * open;
               col += vec3(0.92, 0.95, 1.0) * m * 0.85;
             }
           }
@@ -400,6 +353,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
 
   return {
     mesh,
+    stars,
     warm: async (renderer) => {
       try {
         await renderer.compileAsync(skyScene, orthoCam);
@@ -409,11 +363,11 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
       } catch {
         // compiles on first use instead
       }
-      if (uniforms.uReady.value) renderer.initTexture(tex);
+      if (uniforms.uReady.value) [tex, planet].forEach((t) => renderer.initTexture(t));
       else pendingUpload = renderer;
     },
     prepass: (renderer) => {
-      // The star plate never changes: draw it once (and again only after a resize).
+      // The sky plate never changes: draw it once (and again only after a resize).
       if (!uniforms.uReady.value || !skyDirty) return;
       skyDirty = false;
       const prev = renderer.getRenderTarget();
@@ -440,6 +394,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
       rsBase = rs;
       holeGrowth = portrait ? 0.4 : 1;
       screen.set(cw, ch);
+      stars.resize(cw, ch);
       if (portrait) {
         bhCinema.set(0.3 * cw, 0.83 * ch);
         bhRead.set(0.3 * cw, 0.775 * ch);
@@ -452,6 +407,7 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
       [0, 1].some((i) => ((time + i * 5.3) / (11 + 7 * i)) % 1 < 0.075), // same clock as the shader
     update: (time, { readBlend, dawn, dark, hole, focus, horizon }) => {
       uniforms.uTime.value = time;
+      blitUniforms.uStars.value = stars.share();
       const x = bhCinema.x + (bhRead.x - bhCinema.x) * readBlend;
       const y = bhCinema.y + (bhRead.y - bhCinema.y) * readBlend;
       // while a memory flies in, the hole waits at (50%, 38% from the top): see MemoryMessage.tsx
@@ -467,6 +423,8 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
       material.dispose();
       blitMat.dispose();
       rt.dispose();
+      stars.dispose();
+      planet.dispose();
       tex.dispose();
     },
   };

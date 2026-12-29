@@ -3,7 +3,7 @@ import type { StagePhase } from '../lib/types';
 import { createLunarScene, type LunarSceneHandle } from '../three/lunarScene';
 import { getStageRenderer } from '../three/stageRenderer';
 import { NEUTRAL_MOOD, type StoryMood } from '../lib/storyMood';
-import { skyUrl } from '../lib/device';
+import { planetUrl, skyUrl } from '../lib/device';
 import lunarFallbackUrl from '../assets/images/lunar_horizon_orora_landed_1797703774787.jpg';
 
 interface CosmicStageProps {
@@ -21,6 +21,10 @@ interface CosmicStageProps {
   holeFocus: boolean;
   /** Goes up each time the hole swallows something. */
   swallowed: number;
+  /** The chapters this reader has finished: each one has its stars in the sky. */
+  stars: number[];
+  /** The novel is over: the stars write «ليل». */
+  finale: boolean;
   /** The scene is built, running smoothly and fading in. */
   onRevealed?: () => void;
 }
@@ -31,7 +35,7 @@ interface CosmicStageProps {
  * 3D book layer). The photographic sky <img> paints instantly underneath so there is never a
  * loading screen; the WebGL frame fades in over it as soon as the terrain is ready.
  */
-export function CosmicStage({ stage, isAdminRoute = false, introRun, mood, holeFocus, swallowed, onLanded, onUnavailable, onRevealed }: CosmicStageProps) {
+export function CosmicStage({ stage, isAdminRoute = false, introRun, mood, holeFocus, swallowed, stars, finale, onLanded, onUnavailable, onRevealed }: CosmicStageProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<LunarSceneHandle | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
@@ -55,6 +59,7 @@ export function CosmicStage({ stage, isAdminRoute = false, introRun, mood, holeF
     mount.appendChild(stageR.canvas);
     const handle = createLunarScene({
       skyUrl: skyUrl(),
+      planetUrl: planetUrl(),
       reducedMotion,
       onSceneReady: () => {
         setSceneVisible(true);
@@ -93,6 +98,8 @@ export function CosmicStage({ stage, isAdminRoute = false, introRun, mood, holeF
   }, [stage, mood]);
 
   useEffect(() => sceneRef.current?.setHoleFocus(holeFocus), [holeFocus]);
+  useEffect(() => sceneRef.current?.setStars(stars), [stars]);
+  useEffect(() => sceneRef.current?.setFinale(finale), [finale]);
   useEffect(() => {
     if (swallowed) sceneRef.current?.pulseHole();
   }, [swallowed]);
@@ -104,7 +111,7 @@ export function CosmicStage({ stage, isAdminRoute = false, introRun, mood, holeF
     if (isAdminRoute) s.setLanded();
   }, [isAdminRoute, sceneVisible]);
 
-  const isReading = (stage === 'reading' || stage === 'chapter_gate') && !holeFocus;
+  const isReading = (stage === 'reading' || stage === 'chapter_gate') && !holeFocus && !finale;
 
   return (
     <div aria-hidden="true" className="fixed inset-0 z-0 overflow-hidden bg-[#020306] pointer-events-none select-none">

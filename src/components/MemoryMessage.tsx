@@ -109,6 +109,9 @@ export function MemoryMessage({ step, compact, onStep, onSwallowed }: MemoryMess
           <li>شاهد كلماتك وهي تطير إلى الثقب الأسود وتختفي.</li>
         </ol>
         <p className="mt-3 text-sm font-semibold text-white">لا يُحفظ ما تكتبه، ولا يراه أحد.</p>
+        <p className="mt-1.5 text-sm leading-relaxed text-[#C6D0E0]">
+          من الآن تجدها في أي صفحة: اضغط على «رسالة إلى الكوكب» أعلى الشاشة.
+        </p>
         <div className="mt-4 flex gap-2">
           <button
             type="button"
