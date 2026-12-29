@@ -1,17 +1,20 @@
-// Packs the novel PDF into an obfuscated binary so the site never serves a plain .pdf file.
+// Encrypts the novel PDF (AES-256-GCM), so the file on the site is useless without its key.
+// The key is read from novel-key.txt (created on the first run, never committed) and must also be
+// in Firestore: collection novelKey > document current > field key. Only signed-in readers can read it.
 // Usage: node scripts/pack-novel.mjs "<path to novel.pdf>"
+import crypto from 'crypto';
 import fs from 'fs';
 const src = process.argv[2];
 if (!src) throw new Error('pass the PDF path');
+const KEY_FILE = 'novel-key.txt';
+if (!fs.existsSync(KEY_FILE)) fs.writeFileSync(KEY_FILE, crypto.randomBytes(32).toString('hex'));
+const key = Buffer.from(fs.readFileSync(KEY_FILE, 'utf8').trim(), 'hex');
+if (key.length !== 32) throw new Error(`${KEY_FILE} is not a 64-character key`);
+const iv = crypto.randomBytes(12);
+const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
 const bytes = fs.readFileSync(src);
-const out = Buffer.alloc(bytes.length);
-let s = 0x9e3779b9 >>> 0; // must match src/lib/novelAsset.ts
-for (let i = 0; i < bytes.length; i++) {
-  s ^= s << 13; s >>>= 0;
-  s ^= s >>> 17;
-  s ^= s << 5; s >>>= 0;
-  out[i] = bytes[i] ^ (s & 0xff);
-}
+// layout must match src/lib/novelAsset.ts: iv, encrypted bytes, tag
+const out = Buffer.concat([iv, cipher.update(bytes), cipher.final(), cipher.getAuthTag()]);
 fs.mkdirSync('public/book', { recursive: true });
-fs.writeFileSync('public/book/novel.bin', out);
-console.log('packed', bytes.length, 'bytes');
+fs.writeFileSync('public/book/novel.enc', out);
+console.log('encrypted', bytes.length, 'bytes');

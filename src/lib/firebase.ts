@@ -504,6 +504,17 @@ export async function submitChapterReviewAndUnlock(
   }
 }
 
+/** The key that opens the encrypted novel (null = not stored yet). Signed-in readers only. */
+export async function fetchNovelKey(): Promise<string | null> {
+  let from = db;
+  if (location.hash.startsWith('#/admin')) {
+    await getAuth(adminApp()).authStateReady();
+    from = getFirestore(adminApp()); // the author studio uses the panel's login
+  }
+  const key = (await getDoc(doc(from, 'novelKey', 'current'))).data()?.key;
+  return typeof key === 'string' && key.trim() ? key : null;
+}
+
 /** Has this reader already rated this section? */
 export async function hasRated(uid: string, chapterId: string): Promise<boolean> {
   return (await getDoc(doc(db, 'chapterReviews', `${sanitizeId(chapterId, 40)}_${sanitizeId(uid, 128)}`))).exists();

@@ -30,7 +30,7 @@ import {
   submitChapterReviewAndUnlock,
 } from './lib/backend';
 import { withTimeout } from './lib/timeout';
-import { fetchNovelPdf } from './lib/novelAsset';
+import { fetchNovelPdf, forgetNovelKey, hasNovelKey, readerSignedIn } from './lib/novelAsset';
 import { prefetchShipModel } from './lib/device';
 import { setBookDoc } from './lib/readerBridge';
 import {
@@ -38,7 +38,7 @@ import {
   loadCachedOfficialPdf,
   saveCachedOfficialPdf,
 } from './lib/localPdfStore';
-import { DEFAULT_CHAPTERS, facingPage, gateIndexForPage, gateSegment, NOVEL_META, spreadStart } from './lib/novelContent';
+import { DEFAULT_CHAPTERS, facingPage, gateIndexForPage, gateSegment, NOVEL_META, PAGES_PER_GATE, spreadStart } from './lib/novelContent';
 import {
   blankPageDataUrl,
   destroyPdfDocument,
@@ -128,6 +128,10 @@ function KawkabApp() {
   useEffect(() => setVisitPerson(user), [user]);
   const [unlockedChapterOrder, setUnlockedChapterOrder] = useState(() => gateIndexForPage(resumePage ?? 1));
   const [hasExistingProgress, setHasExistingProgress] = useState(false);
+  // Saving the page waits until the saved one is known, or opening the site would overwrite it.
+  const [progressLoaded, setProgressLoaded] = useState(false);
+  /** Where this reader stopped last time, until they choose to continue or start over. */
+  const [savedPage, setSavedPage] = useState<number | null>(null);
   const [reviews, setReviews] = useState<ChapterReview[]>([]); // author studio only
   const [toast, setToast] = useState<string | null>(null);
 
@@ -315,7 +319,10 @@ function KawkabApp() {
 
   useEffect(() => {
     // Firebase (~600 KB) only once the reader is up, never during the landing/book animation.
-    if (isAdminRoute) preloadBackendWhenIdle(0);
+    if (isAdminRoute) {
+      preloadBackendWhenIdle(0);
+      readerSignedIn(); // the studio has its own login
+    }
   }, [isAdminRoute]);
 
   useEffect(() => () => clearChoreographyTimers(), [clearChoreographyTimers]);
@@ -334,7 +341,8 @@ function KawkabApp() {
   useEffect(() => {
     if (stage !== 'reading' || backendKickedRef.current) return;
     backendKickedRef.current = true;
-    preloadBackendWhenIdle(wasSignedIn ? 2000 : 0); // the sign-in button needs it at once
+    // the sign-in button, or the novel's key, needs it at once
+    preloadBackendWhenIdle(wasSignedIn && hasNovelKey() ? 2000 : 0);
   }, [stage, wasSignedIn]);
 
   // One-screen experience: no page scrolling anywhere except the private author studio.
@@ -361,10 +369,15 @@ function KawkabApp() {
   }, [isAdminRoute]);
 
   // Auth listener
+  const latestUid = useRef<string | null>(null);
   useEffect(() => {
     const unsub = onAuthChange(async (nextUser) => {
+      latestUid.current = nextUser?.uid ?? null;
       setUser(nextUser);
       setAuthReady(true);
+      setProgressLoaded(false);
+      setSavedPage(null);
+      if (nextUser) readerSignedIn();
       try {
         if (nextUser) localStorage.setItem('kawkab-signed-in', '1');
         else localStorage.removeItem('kawkab-signed-in');
@@ -372,17 +385,27 @@ function KawkabApp() {
         // private mode: the card simply waits for the session check
       }
       if (nextUser) {
-        try {
-          const progress = await withTimeout(fetchUserProgress(nextUser.uid), 8000);
-          if (progress) {
-            setUnlockedChapterOrder(Math.max(1, progress.unlockedChapterOrder));
-            setHasExistingProgress(true);
-          } else {
-            setUnlockedChapterOrder(1);
-            setHasExistingProgress(false);
+        for (let i = 0; i < 3; i++) {
+          if (i) await new Promise((r) => window.setTimeout(r, 4000));
+          if (latestUid.current !== nextUser.uid) return; // signed out meanwhile
+          try {
+            const progress = await withTimeout(fetchUserProgress(nextUser.uid), 8000);
+            if (latestUid.current !== nextUser.uid) return;
+            if (progress) {
+              const unlocked = Math.max(1, progress.unlockedChapterOrder);
+              setUnlockedChapterOrder(unlocked);
+              setHasExistingProgress(true);
+              const last = Math.min(progress.lastPage, unlocked * PAGES_PER_GATE);
+              if (last > 2 && !resumePage) setSavedPage(last);
+            } else {
+              setUnlockedChapterOrder(1);
+              setHasExistingProgress(false);
+            }
+            setProgressLoaded(true);
+            return;
+          } catch {
+            // connection dropped: try again, and save nothing until it works
           }
-        } catch {
-          // keep default state
         }
       } else {
         setHasExistingProgress(false);
@@ -493,7 +516,13 @@ function KawkabApp() {
 
   const pageSaveTimerRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!user || stage !== 'reading' || isAdminRoute) return;
+    if (!user || stage !== 'reading' || isAdminRoute || !progressLoaded) return;
+    if (savedPage !== null) {
+      // Not chosen yet: keep the old place, unless they have clearly started reading from here.
+      if (currentPage > 6) setSavedPage(null);
+      return;
+    }
+    if (currentPage === 1 && hasExistingProgress) return; // opening the book is not a new place
     if (pageSaveTimerRef.current) window.clearTimeout(pageSaveTimerRef.current);
     pageSaveTimerRef.current = window.setTimeout(() => {
       void persistLastReadPage(user.uid, currentPage, hasExistingProgress)
@@ -505,7 +534,7 @@ function KawkabApp() {
     return () => {
       if (pageSaveTimerRef.current) window.clearTimeout(pageSaveTimerRef.current);
     };
-  }, [user, currentPage, stage, hasExistingProgress, isAdminRoute]);
+  }, [user, currentPage, stage, hasExistingProgress, isAdminRoute, progressLoaded, savedPage]);
 
   const performChapterFlipTransition = useCallback(
     async (targetChapter: ChapterDefinition) => {
@@ -609,6 +638,7 @@ function KawkabApp() {
 
   const handleSignOut = async () => {
     await signOutUser();
+    forgetNovelKey();
     showToast('تم تسجيل الخروج.');
   };
 
@@ -725,8 +755,23 @@ function KawkabApp() {
         onRevealed={() => setSceneRevealed(true)}
       />
 
-      {tipsOpen && !isAdminRoute && stage === 'reading' && !signInNeeded && !present && !drawerOpen && (
-        <WelcomeTips isDesktop={isDesktop} onClose={closeTips} />
+      {(tipsOpen || savedPage !== null) && !isAdminRoute && stage === 'reading' && !signInNeeded && !present && !drawerOpen && (
+        <WelcomeTips
+          isDesktop={isDesktop}
+          showTips={tipsOpen}
+          savedPage={savedPage}
+          savedChapter={savedPage ? chapters.find((c) => savedPage >= c.startPage && savedPage <= c.endPage)?.title : undefined}
+          ready={!!pdfDoc}
+          onContinue={() => {
+            if (savedPage) handleChangePage(savedPage);
+            setSavedPage(null);
+            closeTips();
+          }}
+          onClose={() => {
+            setSavedPage(null);
+            closeTips();
+          }}
+        />
       )}
 
       {/* Clean 3-Zone Top Bar — Public PDF Upload Tab Completely Removed! */}

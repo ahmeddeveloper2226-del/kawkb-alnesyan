@@ -331,6 +331,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // The key that opens the encrypted novel on the site: signed-in readers only. It is written by
+    // hand in the Firebase Console, never from the site.
+    match /novelKey/{keyId} {
+      allow get: if (isVerifiedUser() || isAdmin()) && keyId == 'current';
+      allow list, write: if false;
+    }
+
     // Official novel metadata & chapter definitions (public read, verified author write ONLY).
     match /novelConfig/{configId} {
       allow get: if isValidId(configId) && configId == 'official';
@@ -346,8 +353,8 @@ service cloud.firestore {
 
     // Chunked binary PDF pages published strictly by the verified author.
     match /novelChunks/{chunkId} {
-      allow get: if isValidId(chunkId) && resource.data.versionId is string;
-      allow list: if resource.data.versionId is string && resource.data.versionId.size() <= 64;
+      allow get: if isVerifiedUser() && isValidId(chunkId) && resource.data.versionId is string;
+      allow list: if isVerifiedUser() && resource.data.versionId is string && resource.data.versionId.size() <= 64;
 
       allow create, update: if isAuthor()
         && isValidId(chunkId)
