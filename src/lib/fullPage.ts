@@ -5,7 +5,7 @@ import { PAPER_TONE, renderPdfPageToCanvas, type PdfDocumentHandle } from './pdf
  * A phone is much taller than a book page, so fitting the page would leave empty bands, and
  * stretching it would distort the letters. Instead: the blank side margins are trimmed (larger
  * text), and the leftover height is shared between the lines as extra line spacing.
- * The page number stays at the bottom. Measured on all 244 pages: ink spans 0.092–0.906 of the
+ * The page number stays at the bottom. Measured on all 250 pages: ink spans 0.092–0.906 of the
  * width and 0.055–0.945 of the height, and the lines are separated by clean blank rows.
  */
 const CROP_X0 = 0.068;

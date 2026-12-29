@@ -9,7 +9,7 @@ export const NOVEL_META = {
   author: 'أحمد وسام',
   tagline: 'حين يصبح الهروب من الذكريات مغامرة إلى ما وراء حدود الكون',
   vessel: 'ORORA 7',
-  totalPreviewPages: 244,
+  totalPreviewPages: 250,
 };
 
 /**
@@ -57,10 +57,11 @@ export const DEFAULT_CHAPTERS: ChapterDefinition[] = [
   { id: 'ch-38', order: 38, title: 'أثر لا يزول', subtitle: 'الفصل 38 · الصفحات 205–216', startPage: 205, endPage: 216 },
   { id: 'ch-39', order: 39, title: 'عشر سنوات في غمضة عين', subtitle: 'الفصل 39 · الصفحات 217–219', startPage: 217, endPage: 219 },
   { id: 'ch-40', order: 40, title: 'غريب في وطنه', subtitle: 'الفصل 40 · الصفحات 220–225', startPage: 220, endPage: 225 },
-  { id: 'ch-41', order: 41, title: 'شظايا من الماضي', subtitle: 'الفصل 41 · الصفحات 226–231', startPage: 226, endPage: 231 },
-  { id: 'ch-42', order: 42, title: 'العودة إلى الذات', subtitle: 'الفصل 42 · الصفحات 232–234', startPage: 232, endPage: 234 },
-  { id: 'ch-43', order: 43, title: 'خطوات على دروب الماضي', subtitle: 'الفصل 43 · الصفحات 235–236', startPage: 235, endPage: 236 },
-  { id: 'ch-44', order: 44, title: 'السكون الذي يسبق الكلمات', subtitle: 'الفصل 44 · الصفحات 237–244', startPage: 237, endPage: 244 },
+  { id: 'ch-41', order: 41, title: 'شظايا من الماضي', subtitle: 'الفصل 41 · الصفحات 226–230', startPage: 226, endPage: 230 },
+  { id: 'ch-42', order: 42, title: 'ما لم يكن واضحًا', subtitle: 'الفصل 42 · الصفحات 231–237', startPage: 231, endPage: 237 },
+  { id: 'ch-43', order: 43, title: 'العودة إلى الذات', subtitle: 'الفصل 43 · الصفحات 238–240', startPage: 238, endPage: 240 },
+  { id: 'ch-44', order: 44, title: 'خطوات على دروب الماضي', subtitle: 'الفصل 44 · الصفحات 241–242', startPage: 241, endPage: 242 },
+  { id: 'ch-45', order: 45, title: 'السكون الذي يسبق الكلمات', subtitle: 'الفصل 45 · الصفحات 243–250', startPage: 243, endPage: 250 },
 ];
 
 /** A mandatory rating is asked after every 100 pages read (not per chapter), and at the end. */
