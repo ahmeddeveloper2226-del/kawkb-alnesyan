@@ -46,6 +46,8 @@ interface PdfReaderViewProps {
   onNextChapterFlip: (chapter: ChapterDefinition) => void;
   /** Full-screen reading (Chrome-PDF 'present' on laptops, full-screen page on phones). */
   present: boolean;
+  /** Another message is on screen: hold back the end-of-chapter card. */
+  holdEndCard?: boolean;
   onTogglePresent: (on: boolean) => void;
 }
 
@@ -71,6 +73,7 @@ export function PdfReaderView({
   onReplayIntro,
   onNextChapterFlip,
   present,
+  holdEndCard = false,
   onTogglePresent,
 }: PdfReaderViewProps) {
   const rightCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -570,7 +573,7 @@ export function PdfReaderView({
       )}
 
       {/* End-of-Chapter Unlock Card */}
-      {isAtChapterEnd && (!endCardHidden || (finalRatingDue && atLastPage)) && !fillPhone && (
+      {isAtChapterEnd && (!endCardHidden || (finalRatingDue && atLastPage)) && !fillPhone && !holdEndCard && (
         <div
           className="end-card fixed left-1/2 -translate-x-1/2 z-30 w-[min(560px,92vw)] text-center space-y-2 bg-[#0D1119]/95 border border-white/15 rounded-xl px-5 py-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.6)]"
           style={{ bottom: `calc(env(safe-area-inset-bottom) + ${dockSpace + 6}px)` }}

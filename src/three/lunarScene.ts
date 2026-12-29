@@ -5,9 +5,10 @@ import { noise2 } from '../lib/noise';
 import { prefetchShipModel } from '../lib/device';
 import { createSkyBlackHole } from './skyBlackHole';
 import { getStageRenderer } from './stageRenderer';
+import { NEUTRAL_MOOD, type StoryMood } from '../lib/storyMood';
 import TerrainWorker from './terrainWorker?worker&inline';
 import { warmUpScene } from './warmup';
-import { generateTerrain, LAND as LAND_XZ, terrainHeight, type TerrainData } from './terrainShared';
+import { generateTerrain, LAND as LAND_XZ, PLANET_RADIUS, terrainHeight, type TerrainData } from './terrainShared';
 
 /**
  * Real-time lunar landing layer (drawn by the shared stage renderer):
@@ -34,6 +35,12 @@ export interface LunarSceneHandle {
   setLanded: () => void;
   setDimmed: (dimmed: boolean) => void;
   setReading: (reading: boolean) => void;
+  /** The sky of the current chapter; eases in after the page has turned. */
+  setMood: (mood: StoryMood) => void;
+  /** Bring the black hole to the middle of the screen (a memory flies into it). */
+  setHoleFocus: (on: boolean) => void;
+  /** The hole swells for a moment: it has swallowed something. */
+  pulseHole: () => void;
   dispose: () => void;
 }
 
@@ -202,7 +209,47 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
   // No real-time shadow map (it re-drew the scene from the sun every frame and made every sand
   // pixel sample it). The ship's shadow is a soft painted shape that follows it (see shipShadow).
   scene.add(sun, sun.target);
-  scene.add(new THREE.HemisphereLight(0x5a6680, 0x3a2c18, 0.28));
+  const sky2ground = new THREE.HemisphereLight(0x5a6680, 0x3a2c18, 0.28);
+  scene.add(sky2ground);
+
+  // ---------- the sky follows the story ----------
+  const mood: StoryMood = { ...NEUTRAL_MOOD };
+  let moodTarget: StoryMood = NEUTRAL_MOOD;
+  let moodAt = 0; // the page turns first, then the light changes
+  let focus = 0;
+  let focusTarget = 0;
+  let pulse = 0;
+  const FOG = { normal: new THREE.Color(0x8c6238), dawn: new THREE.Color(0xc9824f), dark: new THREE.Color(0x1d212c) };
+  const SUN = { normal: new THREE.Color(0xfff0d8), dawn: new THREE.Color(0xffd2a0), dark: new THREE.Color(0xb9c8ea) };
+  const moodMoving = () =>
+    Math.abs(moodTarget.dawn - mood.dawn) + Math.abs(moodTarget.dark - mood.dark) + Math.abs(moodTarget.hole - mood.hole) > 0;
+  const updateMood = (dt: number, now: number) => {
+    if (moodMoving() && now >= moodAt) {
+      const k = 1 - Math.exp(-0.9 * dt);
+      for (const key of ['dawn', 'dark', 'hole'] as const) {
+        const d = moodTarget[key] - mood[key];
+        mood[key] = Math.abs(d) < 0.004 ? moodTarget[key] : mood[key] + d * k;
+      }
+      (scene.fog as THREE.FogExp2).color.copy(FOG.normal).lerp(FOG.dawn, mood.dawn * 0.8).lerp(FOG.dark, mood.dark * 0.8);
+      sun.color.copy(SUN.normal).lerp(SUN.dawn, mood.dawn).lerp(SUN.dark, mood.dark);
+      sun.intensity = 3.6 * (1 + 0.2 * mood.dawn) * (1 - 0.58 * mood.dark);
+      sky2ground.intensity = 0.28 + 0.3 * mood.dawn;
+    }
+    if (focus !== focusTarget) {
+      const d = focusTarget - focus;
+      focus = Math.abs(d) < 0.002 ? focusTarget : focus + d * (1 - Math.exp(-2.4 * dt));
+    }
+    pulse = pulse < 0.01 ? 0 : pulse * Math.exp(-3 * dt);
+    if (focus > 0 || focusTarget > 0) stage.boost(120); // smooth, not at reading's low rate
+  };
+  /** Where the far edge of the plain meets the sky, 0 = bottom of the screen, 1 = top. */
+  const horizonY = () => {
+    camera.getWorldDirection(viewDirNow);
+    const up = Math.asin(THREE.MathUtils.clamp(viewDirNow.y, -1, 1));
+    const drop = Math.sqrt((2 * Math.max(1, camera.position.y)) / PLANET_RADIUS); // the planet is small and round
+    return 0.5 + (0.5 * Math.tan(-up - drop)) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  };
+  const viewDirNow = new THREE.Vector3();
 
   // ---------- camera framings ----------
   const camCinema = new THREE.Vector3();
@@ -878,7 +925,15 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     }
     camera.position.copy(camPos);
     camera.lookAt(camLook);
-    sky.update(time, 0, 0, readBlend); // no pointer parallax on the sky: it only redraws ~20×/s
+    updateMood(dt, now);
+    sky.update(time, {
+      readBlend,
+      dawn: mood.dawn * (1 - focus),
+      dark: mood.dark,
+      hole: mood.hole,
+      focus: focus * (1 + 0.14 * pulse),
+      horizon: horizonY(),
+    });
     sky.prepass(renderer);
     return true;
   };
@@ -900,6 +955,8 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     still: () =>
       reading && terrainReady && modelLoaded && readBlend > 0.997 && dustAlive <= 0 && missionT > T_TOUCHDOWN + 3 &&
       Math.abs(smPx) + Math.abs(smPy) < 0.004 &&
+      focus === 0 && focusTarget === 0 &&
+      (stage.boosted() || !moodMoving()) && // the light changes live, but waits while a page turns
       !sky.meteorVisible(performance.now() / 1000), // a shooting star glides, so draw it live
     resize: layout,
   });
@@ -930,6 +987,17 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     setReading: (r) => {
       reading = r;
       stage.setLowPower(r); // reading: near-static scene, 30 fps frees the GPU for the page
+    },
+    setMood: (m) => {
+      moodTarget = m;
+      moodAt = performance.now() + 900;
+    },
+    setHoleFocus: (on) => {
+      focusTarget = on ? 1 : 0;
+      if (on) stage.boost(400);
+    },
+    pulseHole: () => {
+      pulse = 1;
     },
     dispose: () => {
       disposed = true;

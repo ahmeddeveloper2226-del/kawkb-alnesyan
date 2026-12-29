@@ -14,6 +14,21 @@ import { loadTexture } from './loadTexture';
  *  - photon ring, warm halo, and occasional hair-thin meteors
  * Analytic (no ray marching) so it stays cheap on phones.
  */
+export interface SkyLook {
+  /** 0 = opening framing, 1 = reading framing. */
+  readBlend: number;
+  /** Morning light rising from the horizon, 0–1. */
+  dawn: number;
+  /** Night closing in, 0–1. */
+  dark: number;
+  /** Size of the black hole (1 = normal). */
+  hole: number;
+  /** 0–1: the hole comes to the middle of the screen (a memory is flying into it). */
+  focus: number;
+  /** Height of the horizon on screen, 0 = bottom, 1 = top. */
+  horizon: number;
+}
+
 export interface SkyBlackHole {
   mesh: THREE.Mesh;
   /** Render the sky into its half-resolution target (call once per frame before the main pass). */
@@ -22,7 +37,7 @@ export interface SkyBlackHole {
   warm: (renderer: THREE.WebGLRenderer) => Promise<void>;
   /** A shooting star is crossing the sky at this time (seconds). */
   meteorVisible: (time: number) => boolean;
-  update: (time: number, parallaxX: number, parallaxY: number, readBlend: number) => void;
+  update: (time: number, look: SkyLook) => void;
   resize: (wPx: number, hPx: number, cssW: number, cssH: number) => void;
   dispose: () => void;
 }
@@ -41,6 +56,9 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
     uBH: { value: new THREE.Vector2(0, 0) },
     uRs: { value: 30 },
     uDpr: { value: 1 },
+    uDawn: { value: 0 },
+    uDark: { value: 0 },
+    uHorizon: { value: 0.45 },
   };
 
   let skyDirty = true;
@@ -188,6 +206,9 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
     uBH: uniforms.uBH,
     uRs: uniforms.uRs,
     uDpr: uniforms.uDpr,
+    uDawn: uniforms.uDawn,
+    uDark: uniforms.uDark,
+    uHorizon: uniforms.uHorizon,
   };
   const blitMat = new THREE.ShaderMaterial({
     uniforms: blitUniforms,
@@ -213,6 +234,9 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
       uniform vec2 uBH;
       uniform float uRs;
       uniform float uDpr;
+      uniform float uDawn;
+      uniform float uDark;
+      uniform float uHorizon;
       varying vec2 vUv;
 
       float hash(vec2 p) {
@@ -279,6 +303,19 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
       void main() {
         vec2 px = vUv * uRes;
         vec3 col = texture2D(uTex, vUv).rgb;
+
+        // --- the sky follows the story: night closes in, or morning rises from the horizon ---
+        col *= mix(vec3(1.0), vec3(0.42, 0.5, 0.66), uDark);
+        if (uDawn > 0.002) {
+          float h = max(vUv.y - uHorizon, 0.0) / max(1.0 - uHorizon, 0.05);
+          float side = mix(1.0, 0.45, smoothstep(0.1, 1.0, vUv.x)); // the sun is on the left
+          float low = exp(-h * 3.4) * side;
+          col *= 1.0 - uDawn * 0.6 * exp(-h * 1.8); // stars fade near the light
+          vec3 morning = mix(vec3(0.98, 0.56, 0.26), vec3(0.56, 0.3, 0.42), smoothstep(0.0, 0.34, h));
+          morning = mix(morning, vec3(0.16, 0.2, 0.42), smoothstep(0.25, 0.8, h));
+          col += uDawn * (morning * low * 0.72 + vec3(0.035, 0.045, 0.1) * (1.0 - h * 0.6));
+          col += (hash(floor(px)) - 0.5) / 160.0; // no visible steps in the gradient
+        }
         vec2 qs = (px - uBH) / uRs; // screen-aligned, in shadow radii
         float ct = cos(TILT);
         float st = sin(TILT);
@@ -355,6 +392,9 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
   mesh.renderOrder = -1000;
 
   let dpr = 1;
+  let rsBase = 30;
+  let holeGrowth = 1; // how much of the story's growth fits this screen
+  const screen = new THREE.Vector2(1, 1);
   const bhCinema = new THREE.Vector2();
   const bhRead = new THREE.Vector2();
 
@@ -397,10 +437,12 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
       const portrait = screenAspect < 0.8;
       uniforms.uFocus.value.set(portrait ? (0.74 - 0.5) * (1 - sx) : 0, portrait ? (0.5 - 0.38) * (1 - sy) : 0);
       const rs = Math.min(0.036 * ch, 0.052 * cw);
-      uniforms.uRs.value = rs * dpr;
+      rsBase = rs;
+      holeGrowth = portrait ? 0.4 : 1;
+      screen.set(cw, ch);
       if (portrait) {
         bhCinema.set(0.3 * cw, 0.83 * ch);
-        bhRead.set(0.3 * cw, 0.86 * ch);
+        bhRead.set(0.3 * cw, 0.775 * ch);
       } else {
         bhCinema.set(0.21 * cw, 0.69 * ch);
         bhRead.set(0.09 * cw, 0.72 * ch);
@@ -408,11 +450,17 @@ export function createSkyBlackHole(skyUrl: string, onReady?: () => void): SkyBla
     },
     meteorVisible: (time) =>
       [0, 1].some((i) => ((time + i * 5.3) / (11 + 7 * i)) % 1 < 0.075), // same clock as the shader
-    update: (time, _parX, _parY, readBlend) => {
+    update: (time, { readBlend, dawn, dark, hole, focus, horizon }) => {
       uniforms.uTime.value = time;
       const x = bhCinema.x + (bhRead.x - bhCinema.x) * readBlend;
       const y = bhCinema.y + (bhRead.y - bhCinema.y) * readBlend;
-      uniforms.uBH.value.set(x * dpr, y * dpr);
+      // while a memory flies in, the hole waits at (50%, 38% from the top): see MemoryMessage.tsx
+      uniforms.uBH.value.set((x + (screen.x * 0.5 - x) * focus) * dpr, (y + (screen.y * 0.62 - y) * focus) * dpr);
+      const rs = rsBase * (1 + (hole - 1) * holeGrowth);
+      uniforms.uRs.value = (rs + (Math.min(screen.y * 0.1, screen.x * 0.13) - rs) * focus) * dpr;
+      uniforms.uDawn.value = dawn;
+      uniforms.uDark.value = dark;
+      uniforms.uHorizon.value = horizon;
     },
     dispose: () => {
       geo.dispose();

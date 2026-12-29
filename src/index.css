@@ -504,3 +504,40 @@ html.no-scroll #root {
     animation: none;
   }
 }
+
+/* Memory stars and the message to the planet */
+.star-map {
+  background: radial-gradient(ellipse at 50% 45%, #070a14, #020306);
+  animation: memoryIn 0.5s ease-out;
+}
+.star-line {
+  fill: none;
+  stroke: #f6c98f;
+  stroke-width: 0.35;
+  stroke-opacity: 0.75;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: starLine 1.6s ease-in-out forwards;
+}
+.memory-done {
+  animation: memoryIn 0.9s ease-out;
+}
+@keyframes starLine {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes memoryIn {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .star-map,
+  .memory-done {
+    animation: none;
+  }
+  .star-line {
+    animation-duration: 0.01ms;
+  }
+}

@@ -34,6 +34,7 @@ export interface StageRenderer {
   setLowPower: (low: boolean) => void;
   /** Temporarily render every frame (page flips, camera moves) even in low-power mode. */
   boost: (ms: number) => void;
+  boosted: () => boolean;
   /** Weak device detected: lower the resolution ceiling for the rest of the visit. */
   degrade: () => void;
   /** Stop drawing entirely while something opaque covers the whole scene. */
@@ -269,6 +270,7 @@ function create(): StageRenderer {
     boost: (ms) => {
       boostUntil = Math.max(boostUntil, performance.now() + ms);
     },
+    boosted: () => performance.now() <= boostUntil,
     setPaused: (on) => {
       paused = on;
     },

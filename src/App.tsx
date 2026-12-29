@@ -33,6 +33,10 @@ import { withTimeout } from './lib/timeout';
 import { fetchNovelPdf, forgetNovelKey, hasNovelKey, readerSignedIn } from './lib/novelAsset';
 import { prefetchShipModel } from './lib/device';
 import { setBookDoc } from './lib/readerBridge';
+import { loadStars, saveStars, STAR_COUNT } from './lib/memoryStars';
+import { moodForChapter } from './lib/storyMood';
+import { MemoryMessage, type MemoryStep } from './components/MemoryMessage';
+import { StarMap } from './components/StarMap';
 import {
   clearCachedOfficialPdf,
   loadCachedOfficialPdf,
@@ -53,6 +57,9 @@ import { setViewMode, useViewMode } from './lib/viewMode';
 const AdminStudioView = lazy(() =>
   import('./components/AdminStudioView').then((m) => ({ default: m.AdminStudioView }))
 );
+
+/** Its last page offers the message to the planet (the crew is about to take off). */
+const MEMORY_CHAPTER = 'أثر لا يزول';
 
 function atStudio(): boolean {
   try {
@@ -132,6 +139,10 @@ function KawkabApp() {
   const [progressLoaded, setProgressLoaded] = useState(false);
   /** Where this reader stopped last time, until they choose to continue or start over. */
   const [savedPage, setSavedPage] = useState<number | null>(null);
+  /** Memory stars: the orders of the chapters this reader has finished. */
+  const [stars, setStars] = useState<number[]>([]);
+  const [starMapOpen, setStarMapOpen] = useState(false);
+  const closeStarMap = useCallback(() => setStarMapOpen(false), []);
   const [reviews, setReviews] = useState<ChapterReview[]>([]); // author studio only
   const [toast, setToast] = useState<string | null>(null);
 
@@ -242,8 +253,18 @@ function KawkabApp() {
   const [gateError, setGateError] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  // Tips card, once per opening of the site (not after an automatic update mid-reading).
-  const [tipsOpen, setTipsOpen] = useState(!resumePage);
+  // Tips card: every time the site is opened, for everyone. Phones keep a site open for days, so
+  // coming back after a while counts as opening it too.
+  const [tipsOpen, setTipsOpen] = useState(true);
+  useEffect(() => {
+    let leftAt = 0;
+    const onVisibility = () => {
+      if (document.hidden) leftAt = Date.now();
+      else if (leftAt && Date.now() - leftAt > 10 * 60 * 1000) setTipsOpen(true);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
   const closeTips = useCallback(() => setTipsOpen(false), []);
 
   const showToast = useCallback((msg: string) => {
@@ -376,6 +397,7 @@ function KawkabApp() {
       setUser(nextUser);
       setAuthReady(true);
       setProgressLoaded(false);
+      setStars([]);
       setSavedPage(null);
       if (nextUser) readerSignedIn();
       try {
@@ -401,6 +423,7 @@ function KawkabApp() {
               setUnlockedChapterOrder(1);
               setHasExistingProgress(false);
             }
+            setStars(loadStars(nextUser.uid, DEFAULT_CHAPTERS, progress));
             setProgressLoaded(true);
             return;
           } catch {
@@ -513,6 +536,58 @@ function KawkabApp() {
     const idx = chapters.findIndex((c) => c.id === currentChapter.id);
     return idx >= 0 && idx < chapters.length - 1 ? chapters[idx + 1] : null;
   }, [chapters, currentChapter]);
+
+  const mood = useMemo(() => moodForChapter(currentChapter.order), [currentChapter]);
+
+  // The furthest page on screen: the left-hand one when two are showing.
+  const lastVisiblePage = present ? currentPage : (facingPage(currentPage, currentChapter, totalPages) ?? currentPage);
+  const atChapterEnd = lastVisiblePage >= currentChapter.endPage;
+
+  // Resting on a chapter's last page lights its memory star (flying past it does not).
+  useEffect(() => {
+    if (!user || !progressLoaded || !pdfDoc || stage !== 'reading' || isAdminRoute || !atChapterEnd) return;
+    const order = currentChapter.order;
+    if (order > STAR_COUNT || stars.includes(order)) return;
+    const id = window.setTimeout(() => {
+      const next = [...stars, order];
+      setStars(next);
+      saveStars(user.uid, next);
+      showToast(
+        next.length === STAR_COUNT
+          ? 'اكتملت نجومك! افتح «النجوم» لترى ما كتبته.'
+          : `أضاء الفصل ${order} نجمة في سمائك · ${next.length} من ${STAR_COUNT}`
+      );
+    }, 1500);
+    return () => window.clearTimeout(id);
+  }, [user, progressLoaded, pdfDoc, stage, isAdminRoute, atChapterEnd, currentChapter, stars, showToast]);
+
+  // A message to the planet: offered at the end of the chapter where the crew leaves it.
+  const [memoryStep, setMemoryStep] = useState<MemoryStep | null>(null);
+  const [swallowed, setSwallowed] = useState(0);
+  const memoryPlace = !isAdminRoute && atChapterEnd && currentChapter.title === MEMORY_CHAPTER;
+  const memoryAway = memoryStep === 'fly' || memoryStep === 'done';
+  const memoryReady = memoryPlace && stage === 'reading' && !signInNeeded && !!pdfDoc && !tipsOpen && savedPage === null;
+  const memoryOffered = useRef(false); // once per arrival; the small button stays after that
+  useEffect(() => {
+    if (!memoryPlace) {
+      memoryOffered.current = false;
+      setMemoryStep((s) => (s === 'invite' ? null : s));
+      return;
+    }
+    if (!memoryReady || memoryOffered.current) return;
+    const id = window.setTimeout(() => {
+      memoryOffered.current = true;
+      setMemoryStep('invite');
+    }, 1800);
+    return () => window.clearTimeout(id);
+  }, [memoryPlace, memoryReady]);
+  const goMemoryStep = useCallback(
+    (step: MemoryStep | null) => {
+      if (step === 'fly' && present) togglePresent(false); // the sky is hidden in full-screen reading
+      setMemoryStep(step);
+    },
+    [present, togglePresent]
+  );
 
   const pageSaveTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -744,6 +819,9 @@ function KawkabApp() {
         stage={stage}
         isAdminRoute={isAdminRoute}
         introRun={introRun}
+        mood={mood}
+        holeFocus={memoryAway}
+        swallowed={swallowed}
         onLanded={() => {
           startMusicSoon(0);
           window.setTimeout(runBookSequence, 150);
@@ -774,11 +852,33 @@ function KawkabApp() {
         />
       )}
 
+      {memoryReady && memoryStep === null && !drawerOpen && !starMapOpen && (
+        <button
+          type="button"
+          onClick={() => setMemoryStep('write')}
+          className={`fixed z-40 px-4 py-2 rounded-full bg-[#0D1119]/95 border border-[#E85D2A]/70 hover:bg-[#171E2C] text-sm font-semibold text-white transition-colors cursor-pointer whitespace-nowrap ${
+            isDesktop || present ? 'left-1/2 -translate-x-1/2' : 'right-4' // on a phone the middle is the black hole's
+          }`}
+          style={{ top: `calc(env(safe-area-inset-top) + ${present ? 16 : isDesktop ? 116 : 154}px)` }}
+        >
+          رسالة إلى كوكب النسيان
+        </button>
+      )}
+      {memoryStep && (
+        <MemoryMessage
+          step={memoryStep}
+          compact={present}
+          onStep={goMemoryStep}
+          onSwallowed={() => setSwallowed((n) => n + 1)}
+        />
+      )}
+      {starMapOpen && <StarMap stars={stars} chapters={chapters} onClose={closeStarMap} />}
+
       {/* Clean 3-Zone Top Bar — Public PDF Upload Tab Completely Removed! */}
       <header
         inert={signInNeeded}
         className={`app-header fixed top-0 inset-x-0 z-40 h-16 px-4 sm:px-8 flex items-center justify-between gap-4 sm:gap-8 transition-[opacity,transform] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          (!isAdminRoute && stage === 'intro') || present
+          (!isAdminRoute && stage === 'intro') || present || memoryAway
             ? 'opacity-0 -translate-y-3 pointer-events-none'
             : 'opacity-100 translate-y-0'
         }`}
@@ -816,6 +916,15 @@ function KawkabApp() {
           >
             الفصول
           </button>
+          {user && !isAdminRoute && (
+            <button
+              type="button"
+              onClick={() => setStarMapOpen(true)}
+              className="nav-link hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              النجوم <span className="tabular-nums">{stars.length}/{STAR_COUNT}</span>
+            </button>
+          )}
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -899,7 +1008,7 @@ function KawkabApp() {
       ) : (
         <>
           {/* Mobile quick links */}
-          {stage === 'reading' && !isDesktop && !present && (
+          {stage === 'reading' && !isDesktop && !present && !memoryAway && (
             <div className="mobile-subnav fixed top-16 inset-x-0 z-30 flex items-center justify-center gap-7 py-2 text-[11px] text-[#C6D0E0]">
               <button
                 type="button"
@@ -910,6 +1019,11 @@ function KawkabApp() {
               >
                 الفصول
               </button>
+              {user && (
+                <button type="button" onClick={() => setStarMapOpen(true)} className="whitespace-nowrap cursor-pointer">
+                  النجوم <span className="tabular-nums">{stars.length}/{STAR_COUNT}</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -931,14 +1045,17 @@ function KawkabApp() {
             flipLabelTitle={flipTargetChapter?.title}
             flipLabelOrder={flipTargetChapter?.order}
             onSkipIntro={skipToReading}
+            away={memoryAway}
           />
 
           {/* Built-In Two-Page Spread PDF Reader */}
           {(stage === 'reading' || stage === 'chapter_gate' || stage === 'zoom_in') && (
             <main
-              inert={signInNeeded}
+              inert={signInNeeded || memoryAway}
               className={
-                stage === 'reading'
+                memoryAway
+                  ? 'relative z-20 opacity-0 pointer-events-none transition-opacity duration-500'
+                  : stage === 'reading'
                   ? `reader-enter relative z-20 ${isDesktop ? 'pt-0' : 'pt-6'}`
                   : stage === 'zoom_in'
                     ? // laid out invisibly so the 3D book can land exactly on the real pages
@@ -973,6 +1090,7 @@ function KawkabApp() {
                 onReplayIntro={runOpeningSequence}
                 onNextChapterFlip={(target) => void performChapterFlipTransition(target)}
                 present={present}
+                holdEndCard={memoryStep !== null}
                 onTogglePresent={togglePresent}
               />
             </main>

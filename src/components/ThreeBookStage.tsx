@@ -17,6 +17,8 @@ interface ThreeBookStageProps {
   flipLabelTitle?: string;
   flipLabelOrder?: number;
   onSkipIntro?: () => void;
+  /** While reading: the book sinks out of view, and comes back when false. */
+  away?: boolean;
 }
 
 const _vec3 = new THREE.Vector3();
@@ -226,7 +228,10 @@ export function ThreeBookStage({
   flipLabelTitle,
   flipLabelOrder,
   onSkipIntro,
+  away = false,
 }: ThreeBookStageProps) {
+  const awayRef = useRef(away);
+  awayRef.current = away;
   const mountRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<StagePhase>(stage);
   const phaseStartRef = useRef<number>(performance.now());
@@ -1066,10 +1071,12 @@ export function ThreeBookStage({
 
       if (cur === 'reading' || cur === 'chapter_gate') {
         // The open book IS the reader: hold it flat, camera locked onto the page rectangle.
-        bookRoot.visible = true;
+        const gone = awayRef.current;
+        bookRoot.visible = !gone || bookRoot.position.y > -8.5;
         frontPivot.rotation.y = THREE.MathUtils.damp(frontPivot.rotation.y, Math.PI * 0.995, 6, dt);
         bookRoot.position.x = THREE.MathUtils.damp(bookRoot.position.x, -BOOK_W / 2, 6, dt);
-        bookRoot.position.y = THREE.MathUtils.damp(bookRoot.position.y, 0, 6, dt);
+        bookRoot.position.y = THREE.MathUtils.damp(bookRoot.position.y, gone ? -9 : 0, gone ? 2.4 : 3.4, dt);
+        if (gone || bookRoot.position.y < -0.01) stageR.boost(120); // moving: every frame
         bookRoot.rotation.x = THREE.MathUtils.damp(bookRoot.rotation.x, 0, 6, dt);
         bookRoot.rotation.y = THREE.MathUtils.damp(bookRoot.rotation.y, 0, 6, dt);
         bookRoot.rotation.z = THREE.MathUtils.damp(bookRoot.rotation.z, 0, 6, dt);
