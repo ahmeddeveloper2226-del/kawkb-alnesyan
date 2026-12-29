@@ -3,7 +3,7 @@ import { loadTexture } from './loadTexture';
 import { createMemoryStars } from './memoryStarField';
 
 /**
- * Background: the sky plate is drawn ONCE into a texture (faint glow, the ringed planet), and
+ * Background: the sky plate is drawn ONCE into a texture (the Milky Way, the ringed planet), and
  * every frame only a cheap copy of it is shown. The black hole is computed per frame only inside
  * its own small box, so the per-frame cost is a fraction of a full-screen shader.
  *
@@ -117,7 +117,7 @@ export function createSkyBlackHole(skyUrl: string, planetUrl: string, onReady?: 
       vec4 skyAt(vec2 px) {
         vec2 uv = px / uRes;
         uv = (uv - 0.5) * uSkyScale + 0.5 + uFocus + uPar;
-        vec3 c = min(texture2D(uSky, uv).rgb, 0.12) * 1.5; // only the soft glow: no stars in it
+        vec3 c = texture2D(uSky, uv).rgb * 0.82; // the Milky Way's glow and dust, painted without stars
         c += (hash(px) - 0.5) / 128.0; // no visible steps
         // The planet: a solid body. Its coverage goes to alpha, so no light or star shows through it.
         vec2 d = (uv - vec2(0.7827, 0.7026)) * vec2(1.0, 768.0 / 1376.0) / 0.18773;
@@ -158,7 +158,6 @@ export function createSkyBlackHole(skyUrl: string, planetUrl: string, onReady?: 
     uDawn: uniforms.uDawn,
     uDark: uniforms.uDark,
     uHorizon: uniforms.uHorizon,
-    uStars: { value: 0 },
   };
   const stars = createMemoryStars(blitUniforms);
   const blitMat = new THREE.ShaderMaterial({
@@ -188,7 +187,6 @@ export function createSkyBlackHole(skyUrl: string, planetUrl: string, onReady?: 
       uniform float uDawn;
       uniform float uDark;
       uniform float uHorizon;
-      uniform float uStars; // how much of the sky is lit
       varying vec2 vUv;
 
       float hash(vec2 p) {
@@ -256,7 +254,7 @@ export function createSkyBlackHole(skyUrl: string, planetUrl: string, onReady?: 
         vec2 px = vUv * uRes;
         vec4 plate = texture2D(uTex, vUv);
         float open = 1.0 - plate.a; // 0 on the planet: it is solid
-        vec3 col = plate.rgb * mix(1.0, 0.35 + 0.65 * uStars, open);
+        vec3 col = plate.rgb;
 
         // --- the sky follows the story: night closes in, or morning rises from the horizon ---
         col *= mix(vec3(1.0), vec3(0.42, 0.5, 0.66), uDark);
@@ -407,7 +405,6 @@ export function createSkyBlackHole(skyUrl: string, planetUrl: string, onReady?: 
       [0, 1].some((i) => ((time + i * 5.3) / (11 + 7 * i)) % 1 < 0.075), // same clock as the shader
     update: (time, { readBlend, dawn, dark, hole, focus, horizon }) => {
       uniforms.uTime.value = time;
-      blitUniforms.uStars.value = stars.share();
       const x = bhCinema.x + (bhRead.x - bhCinema.x) * readBlend;
       const y = bhCinema.y + (bhRead.y - bhCinema.y) * readBlend;
       // while a memory flies in, the hole waits at (50%, 38% from the top): see MemoryMessage.tsx

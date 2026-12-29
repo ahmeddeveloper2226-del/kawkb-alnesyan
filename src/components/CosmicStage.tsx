@@ -21,7 +21,7 @@ interface CosmicStageProps {
   holeFocus: boolean;
   /** Goes up each time the hole swallows something. */
   swallowed: number;
-  /** The chapters this reader has finished: each one has its stars in the sky. */
+  /** The chapters that ended before the page being read: each one has its stars in the sky. */
   stars: number[];
   /** The novel is over: the stars write «ليل». */
   finale: boolean;

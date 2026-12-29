@@ -33,7 +33,7 @@ import { withTimeout } from './lib/timeout';
 import { fetchNovelPdf, forgetNovelKey, hasNovelKey, readerSignedIn } from './lib/novelAsset';
 import { prefetchShipModel } from './lib/device';
 import { setBookDoc } from './lib/readerBridge';
-import { loadStars, saveStars, STAR_COUNT } from './lib/memoryStars';
+import { STAR_COUNT } from './lib/memoryStars';
 import { moodForChapter } from './lib/storyMood';
 import { MemoryMessage, type MemoryStep } from './components/MemoryMessage';
 import { NovelFinale } from './components/NovelFinale';
@@ -139,8 +139,6 @@ function KawkabApp() {
   const [progressLoaded, setProgressLoaded] = useState(false);
   /** Where this reader stopped last time, until they choose to continue or start over. */
   const [savedPage, setSavedPage] = useState<number | null>(null);
-  /** Memory stars: the orders of the chapters this reader has finished. */
-  const [stars, setStars] = useState<number[]>([]);
   const [reviews, setReviews] = useState<ChapterReview[]>([]); // author studio only
   const [toast, setToast] = useState<string | null>(null);
 
@@ -395,7 +393,6 @@ function KawkabApp() {
       setUser(nextUser);
       setAuthReady(true);
       setProgressLoaded(false);
-      setStars([]);
       setSavedPage(null);
       if (nextUser) readerSignedIn();
       try {
@@ -421,7 +418,6 @@ function KawkabApp() {
               setUnlockedChapterOrder(1);
               setHasExistingProgress(false);
             }
-            setStars(loadStars(nextUser.uid, DEFAULT_CHAPTERS, progress));
             setProgressLoaded(true);
             return;
           } catch {
@@ -541,23 +537,20 @@ function KawkabApp() {
   const lastVisiblePage = present ? currentPage : (facingPage(currentPage, currentChapter, totalPages) ?? currentPage);
   const atChapterEnd = lastVisiblePage >= currentChapter.endPage;
 
-  // Resting on a chapter's last page lights its memory star (flying past it does not).
+  // Resting on a chapter's last page drops its stars into the sky (flying past it does not). The sky
+  // follows the page being read: it holds the chapters before this one, so chapter 1 has none.
+  const [restedChapter, setRestedChapter] = useState(0);
+  const chapterOrder = currentChapter.order;
   useEffect(() => {
-    if (!user || !progressLoaded || !pdfDoc || stage !== 'reading' || isAdminRoute || !atChapterEnd) return;
-    const order = currentChapter.order;
-    if (order > STAR_COUNT || stars.includes(order)) return;
+    if (!pdfDoc || stage !== 'reading' || isAdminRoute || !atChapterEnd || restedChapter === chapterOrder) return;
     const id = window.setTimeout(() => {
-      const next = [...stars, order];
-      setStars(next);
-      saveStars(user.uid, next);
-      showToast(
-        next.length === STAR_COUNT
-          ? 'اكتملت نجوم سمائك.'
-          : `أضاء الفصل ${order} نجومًا جديدة في سمائك`
-      );
+      setRestedChapter(chapterOrder);
+      showToast(chapterOrder >= STAR_COUNT ? 'اكتملت نجوم سمائك.' : `أضاء الفصل ${chapterOrder} نجومًا جديدة في سمائك`);
     }, 1500);
     return () => window.clearTimeout(id);
-  }, [user, progressLoaded, pdfDoc, stage, isAdminRoute, atChapterEnd, currentChapter, stars, showToast]);
+  }, [pdfDoc, stage, isAdminRoute, atChapterEnd, chapterOrder, restedChapter, showToast]);
+  const starCount = chapterOrder - 1 + (restedChapter === chapterOrder ? 1 : 0);
+  const stars = useMemo(() => Array.from({ length: starCount }, (_, i) => i + 1), [starCount]);
 
   // A message to the planet: offered at the end of the chapter where the crew leaves it.
   const [memoryStep, setMemoryStep] = useState<MemoryStep | null>(null);
@@ -568,11 +561,11 @@ function KawkabApp() {
   const endFinale = useCallback(() => setFinale(false), []);
   const memoryAway = memoryStep === 'fly' || memoryStep === 'done';
   const bookAway = memoryAway || finale;
-  // Once the reader has reached the end of that chapter, the message is open on every page.
+  // The message is open from the last page of that chapter to the end of the novel, never before it.
   const memoryOrder = chapters.find((c) => c.title === MEMORY_CHAPTER)?.order ?? Infinity;
   const memoryOpen =
     !isAdminRoute && stage === 'reading' && !signInNeeded && !!pdfDoc && !bookAway &&
-    (stars.includes(memoryOrder) || currentChapter.order > memoryOrder);
+    (memoryPlace || currentChapter.order > memoryOrder);
   const memoryReady = memoryPlace && stage === 'reading' && !signInNeeded && !!pdfDoc && !tipsOpen && savedPage === null;
   const memoryOffered = useRef(false); // once per arrival; after that it waits in the top bar
   useEffect(() => {
@@ -600,12 +593,9 @@ function KawkabApp() {
     if (present) togglePresent(false);
     setMemoryStep(null);
     setDrawerOpen(false);
-    // reaching the end of the novel lights whatever is still missing
-    const all = Array.from({ length: STAR_COUNT }, (_, i) => i + 1);
-    setStars(all);
-    if (user) saveStars(user.uid, all);
+    setRestedChapter(chapterOrder);
     setFinale(true);
-  }, [present, togglePresent, user]);
+  }, [present, togglePresent, chapterOrder]);
 
   const pageSaveTimerRef = useRef<number | null>(null);
   useEffect(() => {

@@ -15,7 +15,7 @@ export function skyUrl(): string {
   return `${import.meta.env.BASE_URL}sky.webp?v=${__BUILD_ID__}`;
 }
 
-/** The ringed planet, sharp and with its own outline (drawn over the sky's small copy of it). */
+/** The ringed planet, sharp and with its own outline. */
 export function planetUrl(): string {
   return `${import.meta.env.BASE_URL}planet.webp?v=${__BUILD_ID__}`;
 }

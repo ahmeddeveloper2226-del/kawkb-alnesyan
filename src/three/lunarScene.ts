@@ -932,7 +932,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     camera.lookAt(camLook);
     updateMood(dt, now);
     sky.stars.update(dt);
-    if (sky.stars.gliding()) stage.boost(120);
+    if (sky.stars.gliding() || (sky.stars.lighting() && !stage.boosted())) stage.boost(120);
     sky.update(time, {
       readBlend,
       dawn: mood.dawn * (1 - focus) * (1 - 0.6 * sky.stars.form()),
@@ -962,8 +962,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
     still: () =>
       reading && terrainReady && modelLoaded && readBlend > 0.997 && dustAlive <= 0 && missionT > T_TOUCHDOWN + 3 &&
       Math.abs(smPx) + Math.abs(smPy) < 0.004 &&
-      focus === 0 && focusTarget === 0 && !sky.stars.gliding() &&
-      (stage.boosted() || !sky.stars.lighting()) &&
+      focus === 0 && focusTarget === 0 && !sky.stars.gliding() && !sky.stars.lighting() &&
       (stage.boosted() || !moodMoving()) && // the light changes live, but waits while a page turns
       !sky.meteorVisible(performance.now() / 1000), // a shooting star glides, so draw it live
     resize: layout,
@@ -1004,7 +1003,7 @@ export function createLunarScene(opts: LunarSceneOptions): LunarSceneHandle | nu
       focusTarget = on ? 1 : 0;
       if (on) stage.boost(400);
     },
-    setStars: sky.stars.setLit,
+    setStars: (orders) => sky.stars.setLit(orders),
     setFinale: (on) => {
       sky.stars.setForming(on);
       stage.boost(400);
