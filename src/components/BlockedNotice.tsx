@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
 
 /** Shown instead of the novel to a reader the author has blocked from the admin panel. */
-export function BlockedNotice() {
+export function BlockedNotice({ reason }: { reason: string }) {
+  const [open, setOpen] = useState(false);
   return (
     <div
       className="signin-gate danger-gate fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/75"
@@ -27,6 +29,27 @@ export function BlockedNotice() {
           </p>
           <p>هذا القرار صادر عن الكاتب، ولا يمكن تجاوزه.</p>
         </div>
+        {reason && (
+          <>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls="blocked-reason"
+              onClick={() => setOpen(!open)}
+              className="mt-5 px-8 py-2.5 rounded-lg bg-[#B31217] hover:bg-[#CC1A20] text-white text-sm font-semibold transition-colors cursor-pointer"
+            >
+              {open ? 'إخفاء السبب' : 'السبب'}
+            </button>
+            {open && (
+              <p
+                id="blocked-reason"
+                className="memory-done mt-4 rounded-lg border border-[#FF2D2D]/50 bg-black/40 p-4 text-start text-sm leading-loose text-[#FF9C9C] whitespace-pre-wrap break-words"
+              >
+                {reason}
+              </p>
+            )}
+          </>
+        )}
         </div>
       </div>
     </div>

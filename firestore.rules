@@ -345,7 +345,8 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create, update: if isAdmin()
         && isValidId(userId)
-        && incoming().keys().hasOnly(['blockedAt'])
+        && incoming().keys().hasOnly(['blockedAt', 'reason'])
+        && (!('reason' in incoming()) || (incoming().reason is string && incoming().reason.size() <= 2000))
         && incoming().blockedAt == request.time;
       allow delete: if isAdmin();
     }

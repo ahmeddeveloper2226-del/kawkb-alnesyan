@@ -140,61 +140,94 @@ const select = 'rounded-lg border border-white/15 bg-[#10141C] px-3 py-2 text-sm
 type Show = 'blocked' | 'all' | 'signed' | 'guests' | 'interacted' | 'silent';
 type Sort = 'recent' | 'visits' | 'page' | 'time';
 
-/** Blocking asks once more; letting a reader back in doesn't. */
-function BlockButton({ name, blocked, onSet }: { name: string; blocked: boolean; onSet: (yes: boolean) => Promise<void> }) {
-  const [asking, setAsking] = useState(false);
+/** Blocking asks once more, with room for a reason the reader can open; letting them back in doesn't. */
+function BlockButton({ name, reason, onSet }: { name: string; reason: string | undefined; onSet: SetBlock }) {
+  const blocked = reason !== undefined;
+  const [text, setText] = useState<string | null>(null); // null: the form is closed
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = async (yes: boolean) => {
     setBusy(true);
     setError('');
     try {
-      await onSet(yes);
+      await onSet(yes, (text ?? '').trim());
+      setText(null);
     } catch (e) {
       setError(
         (e as { code?: string })?.code === 'permission-denied'
-          ? 'انشر قواعد Firestore الجديدة أولًا.'
+          ? 'انشر قواعد Firestore الجديدة أولًا، ثم حاول مرة أخرى.'
           : 'تعذر الحفظ. حاول مرة أخرى.'
       );
     } finally {
       setBusy(false);
-      setAsking(false);
     }
   };
   const small = 'rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-default';
+  const plain = `${small} border-white/15 text-[#E8ECF2] hover:bg-white/5`;
   return (
     <>
-      {asking ? (
-        <span className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-white">منع {name}؟</span>
-          <button type="button" disabled={busy} onClick={() => void set(true)} className={`${small} border-transparent bg-[#C84A1C] text-white hover:bg-[#D9531F]`}>
-            {busy ? 'لحظة…' : 'نعم، امنعه'}
-          </button>
-          <button type="button" disabled={busy} onClick={() => setAsking(false)} className={`${small} border-white/15 text-[#E8ECF2] hover:bg-white/5`}>
-            إلغاء
-          </button>
-        </span>
+      {text !== null ? (
+        <div className="space-y-2 sm:w-60">
+          <label className="block text-xs leading-relaxed text-white">
+            {blocked ? `سبب منع ${name}` : `منع ${name}؟ اكتب السبب إن أردت، وسيراه القارئ.`}
+            <textarea
+              autoFocus
+              rows={3}
+              maxLength={2000}
+              value={text}
+              disabled={busy}
+              onChange={(e) => setText(e.target.value)}
+              className="mt-1.5 block w-full resize-y rounded-md border border-white/20 bg-[#0A0E16] px-2.5 py-2 text-sm leading-relaxed text-white outline-none focus:border-[#E85D2A]"
+            />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={() => void set(true)} className={`${small} border-transparent bg-[#C84A1C] text-white hover:bg-[#D9531F]`}>
+              {busy ? 'لحظة…' : blocked ? 'حفظ السبب' : 'نعم، امنعه'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setText(null);
+                setError('');
+              }}
+              className={plain}
+            >
+              إلغاء
+            </button>
+          </div>
+        </div>
       ) : (
-        <button
-          type="button"
-          disabled={busy}
-          aria-label={`${blocked ? 'السماح بالقراءة' : 'منع من القراءة'}: ${name}`}
-          onClick={() => (blocked ? void set(false) : setAsking(true))}
-          className={`${small} border-white/15 text-[#E8ECF2] hover:bg-white/5`}
-        >
-          {busy ? 'لحظة…' : blocked ? 'السماح بالقراءة' : 'منع من القراءة'}
-        </button>
+        <div className="flex flex-wrap gap-2 sm:max-w-60">
+          {blocked && reason && <p className="w-full whitespace-pre-wrap break-words text-xs leading-relaxed text-[#A8B4C8]">السبب: {reason}</p>}
+          <button
+            type="button"
+            disabled={busy}
+            aria-label={`${blocked ? 'السماح بالقراءة' : 'منع من القراءة'}: ${name}`}
+            onClick={() => (blocked ? void set(false) : setText(''))}
+            className={plain}
+          >
+            {busy ? 'لحظة…' : blocked ? 'السماح بالقراءة' : 'منع من القراءة'}
+          </button>
+          {blocked && (
+            <button type="button" disabled={busy} onClick={() => setText(reason)} className={plain}>
+              {reason ? 'تعديل السبب' : 'كتابة السبب'}
+            </button>
+          )}
+        </div>
       )}
       {error && <span role="alert" className="mt-1 block text-xs text-[#FF8C66]">{error}</span>}
     </>
   );
 }
+type SetBlock = (yes: boolean, reason: string) => Promise<void>;
 
 interface VisitorsProps {
   people: Person[];
   now: number;
-  blocked: Set<string>;
-  onBlock: (uid: string, yes: boolean) => Promise<void>;
+  /** Account id → the reason given. */
+  blocked: Map<string, string>;
+  onBlock: (uid: string, ...block: Parameters<SetBlock>) => Promise<void>;
 }
 
 function VisitorsTab({ people, now, blocked, onBlock }: VisitorsProps) {
@@ -333,7 +366,7 @@ function VisitorsTab({ people, now, blocked, onBlock }: VisitorsProps) {
                   </td>
                   <td className={cell}>
                     {p.uid ? (
-                      <BlockButton name={nameOf(p)} blocked={blocked.has(p.uid)} onSet={(yes) => onBlock(p.uid!, yes)} />
+                      <BlockButton name={nameOf(p)} reason={blocked.get(p.uid)} onSet={(yes, reason) => onBlock(p.uid!, yes, reason)} />
                     ) : (
                       <span className="text-xs text-[#A8B4C8]">لا يقرأ دون تسجيل الدخول</span>
                     )}
@@ -625,10 +658,10 @@ function Dashboard({ load }: { load: () => Promise<AdminData> }) {
   }, [load]);
   useEffect(() => void refresh(), [refresh]);
   const people = useMemo(() => (data ? mergePeople(data) : []), [data]);
-  const blocked = useMemo(() => new Set(data?.blocked ?? []), [data]);
-  const onBlock = useCallback(async (uid: string, yes: boolean) => {
-    await setReaderBlocked(uid, yes);
-    setData((d) => d && { ...d, blocked: [...(d.blocked ?? []).filter((x) => x !== uid), ...(yes ? [uid] : [])] });
+  const blocked = useMemo(() => new Map(data?.blocked?.map((b) => [b.uid, b.reason])), [data]);
+  const onBlock = useCallback(async (uid: string, yes: boolean, reason: string) => {
+    await setReaderBlocked(uid, yes, reason);
+    setData((d) => d && { ...d, blocked: [...(d.blocked ?? []).filter((x) => x.uid !== uid), ...(yes ? [{ uid, reason }] : [])] });
   }, []);
 
   // Does the key stored in Firestore open the encrypted novel?

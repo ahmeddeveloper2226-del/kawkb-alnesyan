@@ -71,12 +71,18 @@ export interface VisitorRecord {
   hours: Record<string, number>;
 }
 
+export interface BlockedReader {
+  uid: string;
+  /** What the author wrote for this reader; empty when no reason was given. */
+  reason: string;
+}
+
 export interface AdminData {
   visitors: VisitorRecord[];
   progress: UserProgress[];
   reviews: ChapterReview[];
-  /** Account ids blocked from reading; null while the rules for blocking aren't published yet. */
-  blocked: string[] | null;
+  /** Readers blocked from the novel; null while the rules for blocking aren't published yet. */
+  blocked: BlockedReader[] | null;
   /** The novel's key as stored in Firestore, only to check that it opens the novel. */
   novelKey: string | null;
 }

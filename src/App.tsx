@@ -133,6 +133,7 @@ function KawkabApp() {
       return false;
     }
   });
+  const [blockReason, setBlockReason] = useState('');
   const signInNeeded =
     !isAdminRoute && (stage === 'reading' || stage === 'chapter_gate') && (authReady ? !user : !wasSignedIn);
   useEffect(() => {
@@ -338,8 +339,9 @@ function KawkabApp() {
     if (!uidToCheck) return;
     let dead = false;
     let stop: (() => void) | undefined;
-    const answer = (yes: boolean) => {
+    const answer = (yes: boolean, reason: string) => {
       if (dead) return;
+      setBlockReason(reason);
       let before = false;
       try {
         before = localStorage.getItem(BLOCKED) === '1';
@@ -1216,7 +1218,7 @@ function KawkabApp() {
       />
 
       {!isAdminRoute && !signInNeeded && stage !== 'intro' && stage !== 'rise_spin' && <ReadingShield />}
-      {blocked && !isAdminRoute && <BlockedNotice />}
+      {blocked && !isAdminRoute && <BlockedNotice reason={blockReason} />}
       {signInNeeded && <SignInGate ready={authReady} onSignIn={handleSignIn} />}
 
       {toast && (

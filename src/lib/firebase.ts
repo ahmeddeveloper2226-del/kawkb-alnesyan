@@ -522,14 +522,14 @@ export async function hasRated(uid: string, chapterId: string): Promise<boolean>
 }
 
 /** Tells whether the author has blocked this reader, now and whenever that changes. */
-export function watchBlocked(uid: string, cb: (blocked: boolean) => void): () => void {
+export function watchBlocked(uid: string, cb: (blocked: boolean, reason: string) => void): () => void {
   return onSnapshot(
     doc(db, 'blockedReaders', sanitizeId(uid, 128)),
     { includeMetadataChanges: true },
     (snap) => {
       const { fromCache } = snap.metadata;
-      if (snap.exists()) cb(true);
-      else if (!fromCache) cb(false); // "not found" while offline means nothing
+      if (snap.exists()) cb(true, String(snap.data().reason ?? ''));
+      else if (!fromCache) cb(false, ''); // "not found" while offline means nothing
     },
     () => {}
   );
@@ -631,7 +631,7 @@ export async function fetchAdminData(): Promise<AdminData> {
     getDocs(query(collection(db, 'userProgress'), limit(5000))),
     fetchAllChapterReviews(),
     getDocs(query(collection(db, 'blockedReaders'), limit(5000))).then(
-      (s) => s.docs.map((d) => d.id),
+      (s) => s.docs.map((d) => ({ uid: d.id, reason: String(d.data().reason ?? '') })),
       (e) => {
         if ((e as { code?: string })?.code === 'permission-denied') return null;
         throw e;
@@ -678,8 +678,8 @@ export async function fetchAdminData(): Promise<AdminData> {
   };
 }
 
-/** Block a reader from the novel, or let them back in. Admin login only. */
-export async function setReaderBlocked(uid: string, blocked: boolean): Promise<void> {
+/** Block a reader from the novel (with an optional reason they can open), or let them back in. Admin login only. */
+export async function setReaderBlocked(uid: string, blocked: boolean, reason = ''): Promise<void> {
   const ref = doc(getFirestore(adminApp()), 'blockedReaders', sanitizeId(uid, 128));
-  await (blocked ? setDoc(ref, { blockedAt: serverTimestamp() }) : deleteDoc(ref));
+  await (blocked ? setDoc(ref, { blockedAt: serverTimestamp(), ...(reason && { reason }) }) : deleteDoc(ref));
 }
