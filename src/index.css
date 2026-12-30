@@ -505,6 +505,55 @@ html.no-scroll #root {
   }
 }
 
+/* The blocked reader's warning: a slow red pulse, light on the phone (only opacity and scale move) */
+.danger-gate::before,
+.danger-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: dangerPulse 1.5s ease-in-out infinite;
+}
+.danger-gate::before {
+  background: radial-gradient(ellipse at center, transparent 35%, rgba(190, 0, 0, 0.55) 100%);
+}
+.danger-card::before {
+  border-radius: inherit;
+  box-shadow:
+    0 0 22px 4px rgba(255, 45, 45, 0.75),
+    0 0 90px 22px rgba(255, 0, 0, 0.45);
+}
+.danger-sign {
+  animation: dangerSign 1.5s ease-in-out infinite;
+}
+@keyframes dangerPulse {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes dangerSign {
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .danger-gate::before,
+  .danger-card::before,
+  .danger-sign {
+    animation: none;
+  }
+}
+
 /* The end of the novel and the message to the planet */
 .memory-done {
   animation: memoryIn 0.9s ease-out;
