@@ -63,7 +63,9 @@ const AdminStudioView = lazy(() =>
 /** Its last page offers the message to the planet (the crew is about to take off). */
 const MEMORY_CHAPTER = 'أثر لا يزول';
 
-const BLOCKED = 'kawkab-blocked'; // remembered, so the novel never flashes up on the next visit
+// '1' followed by the author's reason: remembered, so the next visit shows the warning complete at
+// once and the novel never flashes up.
+const BLOCKED = 'kawkab-blocked';
 
 function atStudio(): boolean {
   try {
@@ -126,14 +128,15 @@ function KawkabApp() {
     }
   });
   /** The author has blocked this reader from the admin panel. */
-  const [blocked, setBlocked] = useState(() => {
+  const [blockedBefore] = useState(() => {
     try {
-      return !atStudio() && wasSignedIn && localStorage.getItem(BLOCKED) === '1';
+      return !atStudio() && wasSignedIn ? localStorage.getItem(BLOCKED) : null;
     } catch {
-      return false;
+      return null;
     }
   });
-  const [blockReason, setBlockReason] = useState('');
+  const [blocked, setBlocked] = useState(!!blockedBefore);
+  const [blockReason, setBlockReason] = useState(blockedBefore?.slice(1) ?? '');
   const signInNeeded =
     !isAdminRoute && (stage === 'reading' || stage === 'chapter_gate') && (authReady ? !user : !wasSignedIn);
   useEffect(() => {
@@ -344,8 +347,8 @@ function KawkabApp() {
       setBlockReason(reason);
       let before = false;
       try {
-        before = localStorage.getItem(BLOCKED) === '1';
-        if (yes) localStorage.setItem(BLOCKED, '1');
+        before = !!localStorage.getItem(BLOCKED);
+        if (yes) localStorage.setItem(BLOCKED, `1${reason}`);
         else localStorage.removeItem(BLOCKED);
       } catch {
         // private mode: asked again on the next visit
