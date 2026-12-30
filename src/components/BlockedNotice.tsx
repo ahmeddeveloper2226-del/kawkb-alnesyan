@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
+import { audioEngine } from '../lib/audioEngine';
 
 /** Shown instead of the novel to a reader the author has blocked from the admin panel. */
 export function BlockedNotice({ reason }: { reason: string }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => audioEngine.playWarning(7000), []);
   return (
     <div
       className="signin-gate danger-gate fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/75"

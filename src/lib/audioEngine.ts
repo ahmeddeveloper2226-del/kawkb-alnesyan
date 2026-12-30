@@ -42,6 +42,70 @@ class CosmicAudioEngine {
     if (!this.ctx && navigator.userActivation?.hasBeenActive !== false) this.ensureContext();
   }
 
+  /**
+   * The blocked reader's warning, heard once, `delayMs` from now. A browser may keep a page silent
+   * until it is touched: then it is heard at the first touch after that. Returns a cancel function.
+   */
+  public playWarning(delayMs: number): () => void {
+    const load = () => {
+      const f = fetch(`${import.meta.env.BASE_URL}audio/warning.mp3?v=1`).then((r) => {
+        if (!r.ok) throw new Error('warning sound missing');
+        return r.arrayBuffer();
+      });
+      f.catch(() => {}); // handled when it is time to play
+      return f;
+    };
+    let file = load();
+    let due = false;
+    let over = false;
+    let cancelled = false;
+    let timer = 0;
+    let source: AudioBufferSourceNode | null = null;
+    const tryPlay = async () => {
+      if (!due || over || document.hidden) return;
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      if (ctx.state !== 'running') {
+        ctx.onstatechange = () => void tryPlay();
+        return;
+      }
+      over = true;
+      try {
+        const buffer = await ctx.decodeAudioData(await file);
+        if (cancelled) return;
+        source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.start();
+      } catch {
+        // the connection dropped: try again shortly
+        if (cancelled) return;
+        over = false;
+        file = load();
+        timer = window.setTimeout(() => void tryPlay(), 2500);
+      }
+    };
+    const onTouch = () => {
+      this.ensureContext(); // allows sound from now on, also when the moment has not come yet
+      void tryPlay();
+    };
+    const onVisible = () => void tryPlay();
+    const touches = ['pointerup', 'touchend', 'keydown'] as const;
+    touches.forEach((t) => window.addEventListener(t, onTouch, true));
+    document.addEventListener('visibilitychange', onVisible);
+    timer = window.setTimeout(() => {
+      due = true;
+      void tryPlay();
+    }, delayMs);
+    return () => {
+      cancelled = over = true;
+      window.clearTimeout(timer);
+      touches.forEach((t) => window.removeEventListener(t, onTouch, true));
+      document.removeEventListener('visibilitychange', onVisible);
+      source?.stop();
+    };
+  }
+
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
