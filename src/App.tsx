@@ -10,11 +10,12 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PdfReaderView } from './components/PdfReaderView';
 import { ReadingShield } from './components/ReadingShield';
 import { setVisitPage, setVisitPerson } from './lib/visits';
+import { BlockedNotice } from './components/BlockedNotice';
 import { SignInGate } from './components/SignInGate';
 import { WelcomeTips } from './components/WelcomeTips';
 import { ThreeBookStage } from './components/ThreeBookStage';
 import { audioEngine } from './lib/audioEngine';
-import { musicPreference, setMusic, setMusicTrack, startMusicSoon } from './lib/music';
+import { musicPreference, setMusic, setMusicTrack, silenceMusic, startMusicSoon } from './lib/music';
 import {
   onAuthChange,
   preloadBackendWhenIdle,
@@ -28,6 +29,7 @@ import {
   signInWithGoogle,
   signOutUser,
   submitChapterReviewAndUnlock,
+  watchBlocked,
 } from './lib/backend';
 import { withTimeout } from './lib/timeout';
 import { fetchNovelPdf, forgetNovelKey, hasNovelKey, readerSignedIn } from './lib/novelAsset';
@@ -60,6 +62,8 @@ const AdminStudioView = lazy(() =>
 
 /** Its last page offers the message to the planet (the crew is about to take off). */
 const MEMORY_CHAPTER = 'أثر لا يزول';
+
+const BLOCKED = 'kawkab-blocked'; // remembered, so the novel never flashes up on the next visit
 
 function atStudio(): boolean {
   try {
@@ -121,6 +125,14 @@ function KawkabApp() {
       return false;
     }
   });
+  /** The author has blocked this reader from the admin panel. */
+  const [blocked, setBlocked] = useState(() => {
+    try {
+      return !atStudio() && wasSignedIn && localStorage.getItem(BLOCKED) === '1';
+    } catch {
+      return false;
+    }
+  });
   const signInNeeded =
     !isAdminRoute && (stage === 'reading' || stage === 'chapter_gate') && (authReady ? !user : !wasSignedIn);
   useEffect(() => {
@@ -156,8 +168,8 @@ function KawkabApp() {
     // read by scripts/updater.js: which page to come back to after an update
     (window as unknown as { __kawkabReading?: number }).__kawkabReading =
       stage === 'reading' || stage === 'chapter_gate' ? currentPage : undefined;
-    if (stage === 'reading' && user && !isAdminRoute) setVisitPage(currentPage);
-  }, [stage, currentPage, user, isAdminRoute]);
+    if (stage === 'reading' && user && !isAdminRoute && !blocked) setVisitPage(currentPage);
+  }, [stage, currentPage, user, isAdminRoute, blocked]);
 
   // Reader preferences
   const [zoom, setZoom] = useState(1);
@@ -320,13 +332,63 @@ function KawkabApp() {
     setStage('reading');
   }, [clearChoreographyTimers]);
 
+  // The answer comes from the server, at sign-in and the moment the author changes it.
+  const uidToCheck = isAdminRoute ? undefined : uid;
+  useEffect(() => {
+    if (!uidToCheck) return;
+    let dead = false;
+    let stop: (() => void) | undefined;
+    const answer = (yes: boolean) => {
+      if (dead) return;
+      let before = false;
+      try {
+        before = localStorage.getItem(BLOCKED) === '1';
+        if (yes) localStorage.setItem(BLOCKED, '1');
+        else localStorage.removeItem(BLOCKED);
+      } catch {
+        // private mode: asked again on the next visit
+      }
+      if (yes) {
+        forgetNovelKey();
+        setBlocked(true);
+      } else if (before) location.reload(); // let back in: open the novel normally
+    };
+    watchBlocked(uidToCheck, answer).then(
+      (off) => (dead ? off() : (stop = off)),
+      () => {}
+    );
+    return () => {
+      dead = true;
+      stop?.();
+    };
+  }, [uidToCheck]);
+  useEffect(() => {
+    if (!authReady || user) return;
+    setBlocked(false); // signed out: the sign-in card takes over
+    try {
+      localStorage.removeItem(BLOCKED);
+    } catch {
+      // nothing was stored
+    }
+  }, [authReady, user]);
+  useEffect(() => {
+    if (!blocked) return;
+    silenceMusic();
+    skipToReading();
+    togglePresent(false);
+    setDrawerOpen(false);
+    setGateChapter(null);
+    setMemoryStep(null);
+    setFinale(false);
+  }, [blocked, skipToReading, togglePresent]);
+
   // Start immediately: title + sky paint at once, the ship flies in as soon as it streams in.
   useEffect(() => {
     if (isAdminRoute) {
       setStage('reading');
       return;
     }
-    if (resumePage) {
+    if (resumePage || blocked) {
       skipToReading();
       return;
     }
@@ -560,7 +622,8 @@ function KawkabApp() {
   const [finale, setFinale] = useState(false);
   const endFinale = useCallback(() => setFinale(false), []);
   const memoryAway = memoryStep === 'fly' || memoryStep === 'done';
-  const bookAway = memoryAway || finale;
+  const bookHidden = memoryAway || blocked;
+  const bookAway = bookHidden || finale;
   // The message is open from the last page of that chapter to the end of the novel, never before it.
   const memoryOrder = chapters.find((c) => c.title === MEMORY_CHAPTER)?.order ?? Infinity;
   const memoryOpen =
@@ -597,9 +660,18 @@ function KawkabApp() {
     setFinale(true);
   }, [present, togglePresent, chapterOrder]);
 
+  /** After the ending: the book opens again at page 1, under an empty sky. */
+  const restartNovel = useCallback(() => {
+    setRestedChapter(0);
+    setSavedPage(null);
+    setCurrentPage(1);
+    setFinale(false);
+    if (user) void persistLastReadPage(user.uid, 1, hasExistingProgress).catch(() => {});
+  }, [user, hasExistingProgress]);
+
   const pageSaveTimerRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!user || stage !== 'reading' || isAdminRoute || !progressLoaded) return;
+    if (!user || stage !== 'reading' || isAdminRoute || !progressLoaded || blocked) return;
     if (savedPage !== null) {
       // Not chosen yet: keep the old place, unless they have clearly started reading from here.
       if (currentPage > 6) setSavedPage(null);
@@ -617,7 +689,7 @@ function KawkabApp() {
     return () => {
       if (pageSaveTimerRef.current) window.clearTimeout(pageSaveTimerRef.current);
     };
-  }, [user, currentPage, stage, hasExistingProgress, isAdminRoute, progressLoaded, savedPage]);
+  }, [user, currentPage, stage, hasExistingProgress, isAdminRoute, progressLoaded, savedPage, blocked]);
 
   const performChapterFlipTransition = useCallback(
     async (targetChapter: ChapterDefinition) => {
@@ -834,7 +906,7 @@ function KawkabApp() {
         stars={stars}
         finale={finale}
         onLanded={() => {
-          startMusicSoon(0);
+          if (!blocked) startMusicSoon(0);
           window.setTimeout(runBookSequence, 150);
         }}
         onUnavailable={() => {
@@ -844,7 +916,7 @@ function KawkabApp() {
         onRevealed={() => setSceneRevealed(true)}
       />
 
-      {(tipsOpen || savedPage !== null) && !isAdminRoute && stage === 'reading' && !signInNeeded && !present && !drawerOpen && (
+      {(tipsOpen || savedPage !== null) && !isAdminRoute && !blocked && stage === 'reading' && !signInNeeded && !present && !drawerOpen && (
         <WelcomeTips
           isDesktop={isDesktop}
           showTips={tipsOpen}
@@ -871,7 +943,7 @@ function KawkabApp() {
           onSwallowed={() => setSwallowed((n) => n + 1)}
         />
       )}
-      {finale && <NovelFinale onBack={endFinale} />}
+      {finale && <NovelFinale onBack={endFinale} onRestart={restartNovel} />}
 
       {/* Clean 3-Zone Top Bar — Public PDF Upload Tab Completely Removed! */}
       <header
@@ -1044,12 +1116,12 @@ function KawkabApp() {
             flipLabelTitle={flipTargetChapter?.title}
             flipLabelOrder={flipTargetChapter?.order}
             onSkipIntro={skipToReading}
-            away={memoryAway}
+            away={bookHidden}
             closed={finale}
           />
 
           {/* Built-In Two-Page Spread PDF Reader */}
-          {(stage === 'reading' || stage === 'chapter_gate' || stage === 'zoom_in') && (
+          {!blocked && (stage === 'reading' || stage === 'chapter_gate' || stage === 'zoom_in') && (
             <main
               inert={signInNeeded || bookAway}
               className={
@@ -1144,6 +1216,7 @@ function KawkabApp() {
       />
 
       {!isAdminRoute && !signInNeeded && stage !== 'intro' && stage !== 'rise_spin' && <ReadingShield />}
+      {blocked && !isAdminRoute && <BlockedNotice />}
       {signInNeeded && <SignInGate ready={authReady} onSignIn={handleSignIn} />}
 
       {toast && (

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Laptop, LogOut, RefreshCw, Search, Smartphone, Star } from 'lucide-react';
-import { closeAdmin, fetchAdminData, isAdminOpen, openAdmin } from '../lib/backend';
+import { closeAdmin, fetchAdminData, isAdminOpen, openAdmin, setReaderBlocked } from '../lib/backend';
+import { novelKeyWorks } from '../lib/novelAsset';
 import { DEFAULT_CHAPTERS, NOVEL_META } from '../lib/novelContent';
 import type { AdminData, ChapterReview } from '../lib/types';
 import { Bars, C, ChartCard, Columns, Donut, Legend, pct } from './charts';
@@ -136,10 +137,67 @@ const select = 'rounded-lg border border-white/15 bg-[#10141C] px-3 py-2 text-sm
 
 /* ---------------------------------------------------------------- الزوار */
 
-type Show = 'all' | 'signed' | 'guests' | 'interacted' | 'silent';
+type Show = 'blocked' | 'all' | 'signed' | 'guests' | 'interacted' | 'silent';
 type Sort = 'recent' | 'visits' | 'page' | 'time';
 
-function VisitorsTab({ people, now }: { people: Person[]; now: number }) {
+/** Blocking asks once more; letting a reader back in doesn't. */
+function BlockButton({ name, blocked, onSet }: { name: string; blocked: boolean; onSet: (yes: boolean) => Promise<void> }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const set = async (yes: boolean) => {
+    setBusy(true);
+    setError('');
+    try {
+      await onSet(yes);
+    } catch (e) {
+      setError(
+        (e as { code?: string })?.code === 'permission-denied'
+          ? 'انشر قواعد Firestore الجديدة أولًا.'
+          : 'تعذر الحفظ. حاول مرة أخرى.'
+      );
+    } finally {
+      setBusy(false);
+      setAsking(false);
+    }
+  };
+  const small = 'rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-default';
+  return (
+    <>
+      {asking ? (
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-white">منع {name}؟</span>
+          <button type="button" disabled={busy} onClick={() => void set(true)} className={`${small} border-transparent bg-[#C84A1C] text-white hover:bg-[#D9531F]`}>
+            {busy ? 'لحظة…' : 'نعم، امنعه'}
+          </button>
+          <button type="button" disabled={busy} onClick={() => setAsking(false)} className={`${small} border-white/15 text-[#E8ECF2] hover:bg-white/5`}>
+            إلغاء
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          disabled={busy}
+          aria-label={`${blocked ? 'السماح بالقراءة' : 'منع من القراءة'}: ${name}`}
+          onClick={() => (blocked ? void set(false) : setAsking(true))}
+          className={`${small} border-white/15 text-[#E8ECF2] hover:bg-white/5`}
+        >
+          {busy ? 'لحظة…' : blocked ? 'السماح بالقراءة' : 'منع من القراءة'}
+        </button>
+      )}
+      {error && <span role="alert" className="mt-1 block text-xs text-[#FF8C66]">{error}</span>}
+    </>
+  );
+}
+
+interface VisitorsProps {
+  people: Person[];
+  now: number;
+  blocked: Set<string>;
+  onBlock: (uid: string, yes: boolean) => Promise<void>;
+}
+
+function VisitorsTab({ people, now, blocked, onBlock }: VisitorsProps) {
   const [q, setQ] = useState('');
   const [show, setShow] = useState<Show>('all');
   const [sort, setSort] = useState<Sort>('recent');
@@ -163,12 +221,13 @@ function VisitorsTab({ people, now }: { people: Person[]; now: number }) {
       .filter((p) => {
         if (show === 'signed' && !p.uid) return false;
         if (show === 'guests' && p.uid) return false;
+        if (show === 'blocked' && !(p.uid && blocked.has(p.uid))) return false;
         if (show === 'interacted' && !p.clicks) return false;
         if (show === 'silent' && (p.clicks || !p.logged)) return false;
         return !term || nameOf(p).toLowerCase().includes(term) || (p.email ?? '').toLowerCase().includes(term);
       })
       .sort((a, b) => by[sort](b) - by[sort](a));
-  }, [people, q, show, sort]);
+  }, [people, q, show, sort, blocked]);
 
   const cell = 'block sm:table-cell sm:px-3 sm:py-3 align-top';
   const Key = ({ children }: { children: ReactNode }) => <span className="text-[#A8B4C8] sm:hidden">{children}: </span>;
@@ -201,6 +260,7 @@ function VisitorsTab({ people, now }: { people: Person[]; now: number }) {
           <option value="guests">لم يسجّلوا الدخول</option>
           <option value="interacted">تفاعلوا</option>
           <option value="silent">لم يتفاعلوا</option>
+          <option value="blocked">الممنوعون من القراءة</option>
         </select>
         <select aria-label="ترتيب" className={select} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
           <option value="recent">الأحدث دخولًا</option>
@@ -219,7 +279,7 @@ function VisitorsTab({ people, now }: { people: Person[]; now: number }) {
           <table className="block w-full text-sm sm:table">
             <thead className="hidden text-xs text-[#A8B4C8] sm:table-header-group">
               <tr>
-                {['الزائر', 'عاد', 'آخر دخول', 'توقف عند', 'الضغطات', 'وقت الاستخدام'].map((h) => (
+                {['الزائر', 'عاد', 'آخر دخول', 'توقف عند', 'الضغطات', 'وقت الاستخدام', 'القراءة'].map((h) => (
                   <th key={h} className="border-b border-white/10 px-3 py-2.5 text-start font-medium">{h}</th>
                 ))}
               </tr>
@@ -230,6 +290,9 @@ function VisitorsTab({ people, now }: { people: Person[]; now: number }) {
                   <td className={cell}>
                     <span className="flex items-center gap-2 font-medium text-white">
                       <span className="break-words">{nameOf(p)}</span>
+                      {p.uid && blocked.has(p.uid) && (
+                        <span className="shrink-0 rounded bg-[#C84A1C] px-1.5 py-0.5 text-[11px] font-semibold text-white">ممنوع</span>
+                      )}
                       {p.devices.includes('phone') && <Smartphone className="h-3.5 w-3.5 shrink-0 text-[#A8B4C8]" aria-label="هاتف" />}
                       {p.devices.includes('laptop') && <Laptop className="h-3.5 w-3.5 shrink-0 text-[#A8B4C8]" aria-label="كمبيوتر" />}
                     </span>
@@ -267,6 +330,13 @@ function VisitorsTab({ people, now }: { people: Person[]; now: number }) {
                   <td className={cell}>
                     <Key>وقت الاستخدام</Key>
                     {p.logged ? duration(p.seconds) : '—'}
+                  </td>
+                  <td className={cell}>
+                    {p.uid ? (
+                      <BlockButton name={nameOf(p)} blocked={blocked.has(p.uid)} onSet={(yes) => onBlock(p.uid!, yes)} />
+                    ) : (
+                      <span className="text-xs text-[#A8B4C8]">لا يقرأ دون تسجيل الدخول</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -555,6 +625,20 @@ function Dashboard({ load }: { load: () => Promise<AdminData> }) {
   }, [load]);
   useEffect(() => void refresh(), [refresh]);
   const people = useMemo(() => (data ? mergePeople(data) : []), [data]);
+  const blocked = useMemo(() => new Set(data?.blocked ?? []), [data]);
+  const onBlock = useCallback(async (uid: string, yes: boolean) => {
+    await setReaderBlocked(uid, yes);
+    setData((d) => d && { ...d, blocked: [...(d.blocked ?? []).filter((x) => x !== uid), ...(yes ? [uid] : [])] });
+  }, []);
+
+  // Does the key stored in Firestore open the encrypted novel?
+  const novelKey = data?.novelKey;
+  const [keyState, setKeyState] = useState<'ok' | 'wrong' | 'missing' | null>(null);
+  useEffect(() => {
+    if (novelKey === undefined) return;
+    if (!novelKey) return setKeyState('missing');
+    novelKeyWorks(novelKey).then((yes) => setKeyState(yes ? 'ok' : 'wrong'), () => {});
+  }, [novelKey]);
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
@@ -599,11 +683,25 @@ function Dashboard({ load }: { load: () => Promise<AdminData> }) {
             : 'تعذر تحميل البيانات. تأكد من اتصالك بالإنترنت ثم اضغط «تحديث».'}
         </p>
       )}
+      {data?.blocked === null && (
+        <p role="alert" className="mb-5 rounded-xl border border-[#E85D2A]/50 bg-[#E85D2A]/10 p-4 text-sm leading-relaxed text-white">
+          لتتمكن من منع قارئ، انشر قواعد Firestore الجديدة من الملف firestore.rules في Firebase Console، ثم اضغط «تحديث».
+        </p>
+      )}
       {!data && !error && <p className="py-20 text-center text-sm text-[#A8B4C8]">جارٍ تحميل البيانات…</p>}
-      {data && tab === 'visitors' && <VisitorsTab people={people} now={loadedAt} />}
+      {data && tab === 'visitors' && <VisitorsTab people={people} now={loadedAt} blocked={blocked} onBlock={onBlock} />}
       {data && tab === 'analysis' && <AnalysisTab people={people} now={loadedAt} />}
       {data && tab === 'ratings' && <RatingsTab reviews={data.reviews} />}
       <footer className="mt-8 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[#A8B4C8]">
+        {keyState && (
+          <span className={`py-1 ${keyState === 'ok' ? '' : 'text-[#FF8C66]'}`}>
+            {keyState === 'ok'
+              ? 'مفتاح الرواية يعمل'
+              : keyState === 'wrong'
+                ? 'مفتاح الرواية في Firestore غير صحيح'
+                : 'مفتاح الرواية غير موجود في Firestore'}
+          </span>
+        )}
         <a href="../" className="py-1 hover:text-white">الموقع</a>
         <a href="../#/admin" className="py-1 hover:text-white">نشر نسخة جديدة من الرواية</a>
       </footer>

@@ -75,4 +75,8 @@ export interface AdminData {
   visitors: VisitorRecord[];
   progress: UserProgress[];
   reviews: ChapterReview[];
+  /** Account ids blocked from reading; null while the rules for blocking aren't published yet. */
+  blocked: string[] | null;
+  /** The novel's key as stored in Firestore, only to check that it opens the novel. */
+  novelKey: string | null;
 }

@@ -22,6 +22,7 @@ import {
   getDocs,
   getFirestore,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -520,6 +521,20 @@ export async function hasRated(uid: string, chapterId: string): Promise<boolean>
   return (await getDoc(doc(db, 'chapterReviews', `${sanitizeId(chapterId, 40)}_${sanitizeId(uid, 128)}`))).exists();
 }
 
+/** Tells whether the author has blocked this reader, now and whenever that changes. */
+export function watchBlocked(uid: string, cb: (blocked: boolean) => void): () => void {
+  return onSnapshot(
+    doc(db, 'blockedReaders', sanitizeId(uid, 128)),
+    { includeMetadataChanges: true },
+    (snap) => {
+      const { fromCache } = snap.metadata;
+      if (snap.exists()) cb(true);
+      else if (!fromCache) cb(false); // "not found" while offline means nothing
+    },
+    () => {}
+  );
+}
+
 export async function persistLastReadPage(
   uid: string,
   pageNumber: number,
@@ -611,10 +626,21 @@ export async function fetchAllChapterReviews(): Promise<ChapterReview[]> {
 /** Everything the admin panel shows. The rules let only the admin login read it. */
 export async function fetchAdminData(): Promise<AdminData> {
   const db = getFirestore(adminApp());
-  const [visitors, progress, reviews] = await Promise.all([
+  const [visitors, progress, reviews, blocked, novelKey] = await Promise.all([
     getDocs(query(collection(db, 'visitors'), orderBy('lastSeen', 'desc'), limit(5000))),
     getDocs(query(collection(db, 'userProgress'), limit(5000))),
     fetchAllChapterReviews(),
+    getDocs(query(collection(db, 'blockedReaders'), limit(5000))).then(
+      (s) => s.docs.map((d) => d.id),
+      (e) => {
+        if ((e as { code?: string })?.code === 'permission-denied') return null;
+        throw e;
+      }
+    ),
+    getDoc(doc(db, 'novelKey', 'current')).then(
+      (s) => (s.data()?.key ? String(s.data()!.key) : null),
+      () => null
+    ),
   ]);
   const numbers = (m: unknown): Record<string, number> => (m && typeof m === 'object' ? (m as Record<string, number>) : {});
   return {
@@ -647,5 +673,13 @@ export async function fetchAdminData(): Promise<AdminData> {
       };
     }),
     reviews,
+    blocked,
+    novelKey,
   };
+}
+
+/** Block a reader from the novel, or let them back in. Admin login only. */
+export async function setReaderBlocked(uid: string, blocked: boolean): Promise<void> {
+  const ref = doc(getFirestore(adminApp()), 'blockedReaders', sanitizeId(uid, 128));
+  await (blocked ? setDoc(ref, { blockedAt: serverTimestamp() }) : deleteDoc(ref));
 }

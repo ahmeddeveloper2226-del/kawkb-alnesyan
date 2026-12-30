@@ -9,7 +9,9 @@ let bytesPromise: Promise<ArrayBuffer> | null = null;
 
 const download = (file: string): Promise<ArrayBuffer> => {
   const init: RequestInit & { priority?: string } = { priority: 'low' };
-  return fetch(`${import.meta.env.BASE_URL}book/${file}?v=${__BUILD_ID__}`, init).then((res) => {
+  // the admin panel lives one folder down (/admin/)
+  const base = import.meta.env.BASE_URL + (/\/admin\/?(index\.html)?$/.test(location.pathname) ? '../' : '');
+  return fetch(`${base}book/${file}?v=${__BUILD_ID__}`, init).then((res) => {
     if (!res.ok) throw new Error('novel missing');
     return res.arrayBuffer();
   });
@@ -56,6 +58,15 @@ async function decrypt(hex: string): Promise<Uint8Array> {
   const data = await prefetchNovel();
   const iv = new Uint8Array(data, 0, 12);
   return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, new Uint8Array(data, 12)));
+}
+
+/** For the admin panel: does the key stored in Firestore open the novel? */
+export async function novelKeyWorks(key: string): Promise<boolean> {
+  await prefetchNovel(); // a failed download is not a wrong key
+  return decrypt(key).then(
+    () => true,
+    () => false
+  );
 }
 
 /** The novel's PDF bytes; waits until the reader has signed in. */

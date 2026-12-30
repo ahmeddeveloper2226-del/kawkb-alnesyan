@@ -177,6 +177,13 @@ export function setMusic(on: boolean) {
   else Object.values(players).forEach((p) => fadeOut(p, 700));
 }
 
+/** Stop for this visit only; the reader's own choice stays as it is. */
+export function silenceMusic() {
+  wanted = false;
+  started = true;
+  Object.values(players).forEach((p) => fadeOut(p, 700));
+}
+
 let started = false;
 /** Start the music (at touchdown) without competing with the first downloads. */
 export function startMusicSoon(delayMs = 1500) {

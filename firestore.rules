@@ -36,6 +36,11 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'password';
     }
 
+    // Readers the author has blocked from the admin panel: no novel, no ratings.
+    function isBlocked() {
+      return exists(/databases/$(database)/documents/blockedReaders/$(request.auth.uid));
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -229,6 +234,7 @@ service cloud.firestore {
       allow list: if isAdmin();
 
       allow create: if isVerifiedUser()
+        && !isBlocked()
         && isValidId(reviewId)
         && isValidChapterReview(incoming())
         && reviewId == (incoming().chapterId + '_' + request.auth.uid)
@@ -236,6 +242,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow update: if isVerifiedUser()
+        && !isBlocked()
         && isValidId(reviewId)
         && isValidChapterReview(incoming())
         && (
@@ -331,10 +338,22 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // One document per blocked reader, named by their account id. Only the admin login adds or
+    // removes one; a reader can only ask about their own account.
+    match /blockedReaders/{userId} {
+      allow get: if isSignedIn() && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(userId)
+        && incoming().keys().hasOnly(['blockedAt'])
+        && incoming().blockedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
     // The key that opens the encrypted novel on the site: signed-in readers only. It is written by
     // hand in the Firebase Console, never from the site.
     match /novelKey/{keyId} {
-      allow get: if (isVerifiedUser() || isAdmin()) && keyId == 'current';
+      allow get: if ((isVerifiedUser() && !isBlocked()) || isAdmin()) && keyId == 'current';
       allow list, write: if false;
     }
 
@@ -353,8 +372,8 @@ service cloud.firestore {
 
     // Chunked binary PDF pages published strictly by the verified author.
     match /novelChunks/{chunkId} {
-      allow get: if isVerifiedUser() && isValidId(chunkId) && resource.data.versionId is string;
-      allow list: if isVerifiedUser() && resource.data.versionId is string && resource.data.versionId.size() <= 64;
+      allow get: if isVerifiedUser() && !isBlocked() && isValidId(chunkId) && resource.data.versionId is string;
+      allow list: if isVerifiedUser() && !isBlocked() && resource.data.versionId is string && resource.data.versionId.size() <= 64;
 
       allow create, update: if isAuthor()
         && isValidId(chunkId)

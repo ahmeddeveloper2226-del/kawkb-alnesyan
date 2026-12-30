@@ -6,6 +6,7 @@
 3. Creating or updating a `chapterReviews` document requires a verified authenticated user (`request.auth.token.email_verified == true`), strict key allowlisting (`hasAll` + `hasOnly`), and server timestamps (`request.time`).
 4. `userProgress/{userId}` is strictly private (`get`, `create`, `update` allowed only when `request.auth.uid == userId`). `list` and `delete` are forbidden.
 5. Unlocking a chapter beyond order `1` in `userProgress/{userId}` requires atomically verifying that a review exists (or will exist after the batch via `existsAfter`) for `{lastUnlockedByChapterId}_{request.auth.uid}`.
+7. `blockedReaders/{userId}` is written and listed only by the admin login; a reader can `get` only their own. A blocked reader cannot read `novelKey` or `novelChunks`, nor create or update reviews.
 6. `createdAt`, `userId`, and `chapterId` are immutable after creation.
 
 ## 2. Adversarial Payloads ("Dirty Dozen")
